@@ -14,6 +14,13 @@ Manage service lifecycle only. Do not infer or initiate testing, analysis, compa
 5. Use `maglev_api_runtime_status` with the same target to inspect containers/readiness. Missing runtimes are not started by status.
 6. Use `maglev_api_runtime_stop` with the same target when explicitly asked to stop. Plan first if intent is unclear. By default it preserves database volumes and images. `removeVolumes: true` is destructive and requires explicit permission; `removeImages: true` removes project-local images only.
 
+## Preflight and stalled readiness
+
+- Inspect existing runtime status and a start plan before applying start. If a returned runtime directory contains `runtime.json`, read the saved feed/port settings and report unexpected overrides, especially private or local fixture URLs. Verify the intended feed is available; do not assume a restart uses the default feed or refreshes persisted data. Do not edit tool-owned manifests.
+- When readiness fails, requests repeatedly time out, or startup is aborted, promptly inspect the returned build log and Compose application logs. Distinguish build completion, process startup, GTFS loading, and non-empty-agencies readiness. Do not blindly retry the entire readiness timeout; explain the observed blocker to the user.
+- Check feed service dates when tests depend on current scheduled service. Loaded agencies alone do not prove a trip is eligible on the test date. Preserve volumes and saved settings; changing feeds or destroying cached data requires a deliberate recovery plan and the applicable user authorization.
+- For Java-specific bundle discovery and expired-bundle failures, load `../maglev-legacy-api-runtime/SKILL.md`; do not apply Maglev readiness assumptions to Java.
+
 ## Defaults and caveats
 
 - Requires Docker Engine, Docker Compose v2, network access, and a checkout containing `Dockerfile` and `config.example.json`.
