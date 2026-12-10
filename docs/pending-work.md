@@ -69,8 +69,11 @@ Supported kinds and payloads:
 
 Every target has an explicit `owner/repository`. Review comments contain path,
 positive line, LEFT/RIGHT side, and body. Proposed text is stored literally as
-JSON strings, separate from private reasons and evidence. Saving a proposal never
-requires checking GitHub, an executable plan, or a supported high-level command.
+JSON strings, separate from private reasons and evidence. Agents may check GitHub
+read-only whenever useful. Review-content saves require the head/diff validation
+described above; other proposal kinds do not require a GitHub check. Saving a
+proposal never requires publication authorization, an executable plan, or a
+supported high-level write command.
 
 This complete example validates using the production parser; no fingerprint is
 required:
