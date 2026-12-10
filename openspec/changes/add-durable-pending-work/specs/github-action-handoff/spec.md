@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Help an agent and user turn selected pending proposals into human-verifiable privileged handoffs, with lightweight result feedback, without building a reusable executor or automated reconciliation system.
+Help the agent prepare readable scripts for a human to inspect and run, then use the script and its output to update pending work without a publication-tracking system.
 
 ## ADDED Requirements
 
-### Requirement: On-demand human-run handoff
-Agent guidance SHALL generate handoffs only on user request for selected intent, defaulting to Bash unless the user requests another language or format. Generation and validation SHALL NOT execute publication or mark proposals completed. Human execution SHALL perform the shown writes without extra preview/apply gates unless requested.
+### Requirement: Prepare handoffs only on request
+Agent guidance SHALL prepare handoffs only when the user requests them for selected work, defaulting to Bash unless the user requests another language or format. Generation and validation SHALL NOT publish or mark proposals completed. Human execution SHALL perform the shown writes without extra preview/apply gates unless requested.
 
 #### Scenario: Default handoff
 - **WHEN** the user asks for a script covering selected proposals without specifying a language
@@ -16,80 +16,93 @@ Agent guidance SHALL generate handoffs only on user request for selected intent,
 
 #### Scenario: User overrides the default
 - **WHEN** the user requests a different language or handoff format
-- **THEN** the agent follows that request while preserving explicit scope and human-verifiability
+- **THEN** the agent follows that request while keeping the scope and writes clear to a human reader
 
-### Requirement: Script is the verification surface
-Generated scripts SHALL expose targets, publication payloads, and GitHub writes in readable form with proposal/revision attribution. Simple loops over explicit targets and small named helpers SHALL be permitted. Encoded payloads, hidden runtime pending-work inputs, and abstractions that require tracing a generic execution framework SHALL be avoided.
+### Requirement: Make scripts easy to inspect
+Generated scripts SHALL show explicit targets, text to be posted, and GitHub writes in readable form. Simple loops over explicit targets and small named helpers SHALL be permitted. Encoded text, hidden runtime pending-work inputs, and general-purpose execution frameworks SHALL be avoided. Proposal IDs and fingerprints SHALL be optional references, not required execution metadata.
 
 #### Scenario: Repeated label changes
-- **WHEN** selected intent applies the same label change to several explicit issues
+- **WHEN** selected work applies the same label change to several explicit issues
 - **THEN** the script can use a simple loop over visible issue identifiers
 - **AND** the actual high-level write command and label changes remain easy to inspect
 
-#### Scenario: Publishable text contains shell syntax
+#### Scenario: Text contains shell syntax
 - **WHEN** an issue body or review contains quotes, substitutions, or shell metacharacters
 - **THEN** its text remains visible and is passed as literal data rather than evaluated
-- **AND** private supporting rationale is not silently added to the published body
+- **AND** private supporting reasons are not silently added to the posted body
 
-### Requirement: Favor high-level GitHub workflows
-Handoff guidance SHALL favor high-level `gh` commands and avoid `gh api` or raw REST/GraphQL fallbacks. When exact intent lacks suitable command support, the agent SHALL seek an efficient goal-preserving alternative with the user rather than defaulting to awkward repetitive manual steps. Changed semantics SHALL require explicit agreement.
+### Requirement: Prefer high-level GitHub commands
+Handoff guidance SHALL favor high-level `gh` commands and avoid `gh api` or raw REST/GraphQL fallbacks. When a command cannot make the exact change, the agent SHALL discuss an efficient alternative with the user rather than defaulting to awkward repetitive manual steps. Any change in meaning SHALL require explicit agreement.
 
-#### Scenario: Exact thread operation is unsupported
+#### Scenario: Thread operation is unsupported
 - **WHEN** the proposed thread operation lacks a suitable high-level command
-- **THEN** the agent discusses practical alternatives and their semantic differences
+- **THEN** the agent discusses practical alternatives and how they differ
 - **AND** it does not silently substitute a comment, inject a raw API call, or assign many repetitive manual changes
 
 #### Scenario: No acceptable alternative
 - **WHEN** no efficient alternative achieves the user's agreed goal
-- **THEN** the unsupported intent remains pending while the user decides how to proceed
+- **THEN** the unsupported work remains pending while the user decides how to proceed
 - **AND** the handoff does not claim to complete it
 
-### Requirement: Explicit targets and visible safety checks
-Generated handoffs SHALL use explicit repository/target identities and visible action-appropriate checks against conflicting remote changes where practical. They SHALL preserve unrelated labels, stop affected conflicting writes rather than silently adapting intent, and explain remaining check/write races and non-idempotent rerun risks.
+### Requirement: Show targets and practical safety checks
+Generated handoffs SHALL use explicit repositories and targets and visible checks for conflicting remote changes where practical. They SHALL preserve unrelated labels, stop conflicting writes rather than silently changing the proposal, and explain that GitHub can change between a check and a write. They SHALL warn about duplicate writes on reruns where relevant.
 
 #### Scenario: Description changed before execution
-- **WHEN** a guarded description replacement detects remote content differing from the expected and desired content
+- **WHEN** a guarded description replacement finds remote content differing from the expected and desired content
 - **THEN** the script skips or stops that write and reports the conflict without overwriting it
 
 #### Scenario: Unrelated labels exist
 - **WHEN** the script adds or removes selected labels
 - **THEN** it changes only those labels and leaves unrelated labels untouched
 
-### Requirement: Execution across user boundaries
-Handoff guidance SHALL accommodate human execution via `su` using explicit absolute artifact/result paths and documented runtime/authentication prerequisites. It SHALL arrange agent-readable nonsensitive results without exposing credentials or requiring privileged writes to the pending-work store. Working directory or inherited user environment SHALL NOT be assumed.
+### Requirement: Support execution as another user
+Handoff guidance SHALL support human execution via `su`, using absolute script and output paths where files are used, explicit repository arguments, and documented runtime and authentication prerequisites. It SHALL NOT assume the working directory or inherited environment, expose credentials, or require the execution user to change the pending-work store. Temporary payload files SHALL be created securely and cleaned up.
 
-#### Scenario: Human switches execution identity
-- **WHEN** the human runs a generated script as another user with a different cwd and HOME
-- **THEN** the script uses the explicit targets and agreed paths rather than repository or directory defaults
+#### Scenario: Human switches execution user
+- **WHEN** the human runs a generated script as another user with a different working directory and HOME
+- **THEN** the script uses the explicit targets and paths rather than repository or directory defaults
 - **AND** the human can determine which prerequisites and authentication are required
 
-#### Scenario: Result destination is unusable
-- **WHEN** the agreed result location cannot be safely written or made readable to the agent
-- **THEN** the script reports the problem before publication
-- **AND** it does not expose credentials or broadly relax unrelated permissions to work around it
+### Requirement: Keep captured output safe and readable
+When a handoff captures output in a file, guidance SHALL arrange a destination the execution user can safely write and the agent can read. It SHALL check the destination before publication and avoid symlink hazards, accidental overwrites, and overly permissive directories. Output SHALL be nonsensitive; credentials and unrelated files SHALL NOT be exposed to solve access problems.
 
-### Requirement: Lightweight revision-attributed feedback
-Generated scripts SHALL provide lightweight result output identifying the script, attempted proposal IDs/revisions, and succeeded/failed/unknown outcomes, with remote identifiers or brief errors where available. Previously recorded outcomes SHALL remain available after later failures where practical. Missing output SHALL NOT imply that a remote write failed.
+#### Scenario: Output destination is unusable
+- **WHEN** an agreed output location cannot be safely written or made readable to the agent
+- **THEN** the script reports the problem before publication
+- **AND** it does not broadly relax unrelated permissions to work around it
+
+#### Scenario: Output recording fails during execution
+- **WHEN** an agreed output file cannot be written after an action
+- **THEN** the script reports the failure and stops further writes rather than silently losing feedback
+- **AND** the failed recording does not imply that the action itself failed
+
+### Requirement: Keep feedback simple
+Scripts SHALL make actions and their outcomes understandable through ordinary output, action summaries, URLs, or brief errors. Separate result files, JSON schemas, proposal/revision tuples, and pre-write attempt records SHALL NOT be required. Useful earlier output SHALL be preserved after later failures where practical. Missing output SHALL NOT imply that a remote write failed.
 
 #### Scenario: Partial execution
-- **WHEN** one proposal's write succeeds and a subsequent proposal's write fails
-- **THEN** the result output distinguishes their outcomes and retains any captured remote identifiers
-- **AND** it does not imply an all-or-nothing transaction
+- **WHEN** one action succeeds and a later action fails
+- **THEN** available output distinguishes their outcomes and retains captured remote identifiers where practical
+- **AND** it does not suggest that all actions succeeded or failed together
 
-#### Scenario: Publication outcome cannot be established
-- **WHEN** publication or result recording is interrupted or inconclusive
-- **THEN** feedback identifies uncertainty where available
-- **AND** guidance requires investigation before potentially duplicating a non-idempotent write
+#### Scenario: Execution is interrupted
+- **WHEN** publication or output recording is interrupted or inconclusive
+- **THEN** the agent treats unclear outcomes as uncertain and investigates before repeating a potentially duplicate write
+- **AND** no complete interruption record or automatic retry is promised
 
-### Requirement: Conversational follow-up rather than automatic import
-Agent guidance SHALL read results as evidence, match the attempted revisions, and establish outcomes with the user or read-only GitHub checks where needed before updating pending-work state. This change SHALL NOT provide a reusable executor, automatic result importer, approval protocol, or remote reconciliation engine.
+### Requirement: Agent follows up using available evidence
+Agent guidance SHALL compare scripts, ordinary output, user statements, saved context, and current goals to decide what happened and what remains. It SHALL use read-only GitHub checks where useful and ask when genuinely unclear. Fingerprint matching SHALL NOT be a completion gate. No reusable executor, automatic result importer, or deterministic remote tracking service SHALL be added.
 
-#### Scenario: Results return to the agent
-- **WHEN** the user supplies the result path after privileged execution
-- **THEN** the agent can inspect it with ordinary artifact tools and update attributed proposal outcomes through local pending-work operations
-- **AND** uncertain or older-revision outcomes do not automatically complete current intent
+#### Scenario: Script and output return to the agent
+- **WHEN** the user passes back the script and ordinary output after running it
+- **THEN** the agent can inspect the actual targets, text, and reported actions and update pending work with a brief explanation
+- **AND** no structured result file or revision tuple is required
 
-#### Scenario: User confirms work without a script result
+#### Scenario: Returned script differs from current proposal
+- **WHEN** the returned script used earlier text or targets
+- **THEN** the agent compares what happened with the current goal and decides whether to keep, revise, or complete the proposal
+- **AND** neither success output nor a fingerprint decides completion automatically
+
+#### Scenario: User confirms work without output
 - **WHEN** the user clearly confirms they performed the intended changes through another route
-- **THEN** agent guidance permits attributed pending-work updates from that confirmation without requiring a generated script or result file
-- **AND** any work outside the confirmed scope remains pending
+- **THEN** the agent can update pending work from that confirmation without requiring a script, result file, or mandatory remote check
+- **AND** work outside the confirmed scope remains pending

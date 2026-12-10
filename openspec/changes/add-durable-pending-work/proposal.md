@@ -20,8 +20,8 @@ Reviewing and executing proposed GitHub changes currently requires opening many 
 
 ### New Capabilities
 
-- `durable-pending-work`: Durable proposed GitHub intent, consolidated agent-assisted review, inference-led lifecycle reconciliation, supporting context, and review-draft compatibility.
-- `github-action-handoff`: On-demand human-verifiable script guidance and a lightweight result convention for conversational follow-up, separate from pending-work storage.
+- `durable-pending-work`: Saved proposals for GitHub changes, agent-assisted review and updates, supporting context, and review-draft compatibility.
+- `github-action-handoff`: Readable scripts prepared on request and simple output for agent follow-up, without a required result format or publication-tracking system.
 
 ### Modified Capabilities
 

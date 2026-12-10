@@ -2,139 +2,157 @@
 
 ## Purpose
 
-Retain durable pending work as proposals for GitHub changes that an agent and user can review together in conversation, independently of sessions, Benches, or a publication mechanism.
+Save proposed GitHub changes so the agent and user can review and update them together, across sessions and independently of Benches or how the changes are published.
 
 ## ADDED Requirements
 
 ### Requirement: Structured JSON proposals
-The pending-work store SHALL retain proposals in one canonical JSON document with stable identities, explicit repository/targets, proposed content, rationale, and revision attribution. It SHALL support issue/PR comments, PR reviews, issue creation, thread resolution, PR-description changes, and label changes. Substantial evidence SHALL be linkable as separate files. Retention SHALL NOT require an executable representation or publication authorization.
+The store SHALL keep proposals in one JSON document with stable IDs, explicit repositories and targets, proposed content, reasons, and links to sources or evidence. It SHALL support issue/PR comments, PR reviews, new issues, thread resolution, PR-description changes, and label changes. Saving proposals SHALL NOT require an executable plan or publication authorization.
 
 #### Scenario: Several targets from one activity
 - **WHEN** one investigation proposes changes across multiple PRs and issues
-- **THEN** the pending-work store retains separately identifiable proposals and their proposed content
-- **AND** related proposals can share context without an executable dependency graph
+- **THEN** the store keeps separately identifiable proposals with their proposed content
+- **AND** related proposals can share context without defining execution dependencies
 
-#### Scenario: Intent lacks a high-level execution command
+#### Scenario: No suitable high-level command
 - **WHEN** a proposed thread resolution cannot be expressed using a suitable high-level GitHub command
-- **THEN** the intent can still be retained and reviewed as pending work
+- **THEN** the proposal can still be saved and reviewed
 - **AND** saving it neither publishes nor requires an API execution plan
 
 #### Scenario: Malformed proposal
-- **WHEN** a proposal contains an invalid target, unsupported kind, malformed comments, or conflicting label additions/removals
-- **THEN** validation reports an actionable error rather than accepting ambiguous intent
+- **WHEN** a proposal contains an invalid target, unsupported kind, malformed review comments, or conflicting label additions/removals
+- **THEN** validation reports a specific error rather than accepting the invalid proposal
 
-### Requirement: Contextual activity grouping
-Proposals SHALL support context from multiple activities without exclusive activity ownership. Grouping SHALL aid inference and review rather than define execution order or atomic batches. Existing pending intent SHALL be discoverable across activity boundaries. Context SHALL be able to record no-change outcomes without creating pending work.
+### Requirement: Shared activity context
+Proposals SHALL be able to link to several activities without belonging exclusively to one. Activity grouping SHALL help the agent find and understand work, not define execution order or require proposals to run together. Activity notes SHALL support recording that no change is needed without creating a proposal.
 
 #### Scenario: Bulk issue triage
 - **WHEN** one activity triages several issues with proposed comments, label changes, and no-change outcomes
 - **THEN** the agent can present their shared context together
-- **AND** only actual proposed changes enter the pending view
+- **AND** only actual proposed changes appear as pending work
 
 #### Scenario: PR review with follow-up issues
 - **WHEN** a PR investigation produces comments and follow-up issue proposals
-- **THEN** those proposals share useful context but remain independently selectable
-- **AND** unrelated later work can refine the same proposals without adopting the original activity as an execution boundary
+- **THEN** the proposals can share context while remaining separately selectable
+- **AND** later work can update those proposals without having to adopt or execute the original group
 
-### Requirement: Consolidated conversational review
-Local tools and agent guidance SHALL support compact filtered discovery and loading selected proposals for consolidated conversational review. The user SHALL be able to understand pending targets, changes, rationale, and unresolved outcomes without inspecting storage files individually. A dedicated UI SHALL NOT be required.
+### Requirement: Review related proposals together
+Local tools and agent guidance SHALL support short filtered listings and loading selected proposals together. Users SHALL be able to understand proposed changes, reasons, and unresolved outcomes without opening individual storage files. A dedicated UI SHALL NOT be required.
 
 #### Scenario: Review pending work together
 - **WHEN** the user asks for pending work across several PRs
-- **THEN** the agent can obtain a consolidated overview with proposal IDs and revisions and inspect selected details
-- **AND** the user can ask to retain, revise, discard, or select proposals in conversation
+- **THEN** the agent can obtain short summaries with proposal IDs and load selected details
+- **AND** the user can ask to keep, revise, discard, or select proposals in conversation
 
-### Requirement: Inference-guided consolidation
-Agent guidance SHALL match pending intent semantically, preserve useful provenance, and keep distinct intents separate. Ambiguous or contradictory proposals SHALL remain visible for resolution. Deterministic mutations SHALL reject detected stale writes and protect unrelated proposals across processes.
+### Requirement: Find and refine existing proposals
+Agent guidance SHALL use judgment to find related existing work, preserve useful reasons and sources, and keep different proposals separate. It SHALL explain ambiguous or contradictory proposals rather than silently combining them.
 
 #### Scenario: Follow-up refines a pending description
-- **WHEN** new evidence refines the same proposed PR-description change
-- **THEN** the agent revises the existing proposal rather than creating a duplicate
-- **AND** relevant earlier rationale and prior content remain retrievable
+- **WHEN** new evidence improves the same proposed PR-description change
+- **THEN** the agent updates the existing proposal rather than creating a duplicate
+- **AND** useful earlier reasons and content remain available
 
 #### Scenario: Follow-up from another activity
 - **WHEN** a later session investigates an issue with an existing proposal from bulk triage
-- **THEN** the agent discovers and refines the existing pending intent where appropriate
+- **THEN** the agent finds and updates the existing proposal where appropriate
 - **AND** useful context from both activities remains available
 
-#### Scenario: Concurrent proposals
-- **WHEN** writers attempt conflicting updates from the same prior revision
-- **THEN** stale tool mutations are rejected
-- **AND** unresolved semantic disagreements are surfaced rather than silently overwritten
+### Requirement: Safe local persistence
+Mutations SHALL validate stored data and use locked atomic read-modify-write updates. They SHALL reject detected stale local edits and preserve unrelated proposals and context. Invalid or unsupported documents SHALL produce errors rather than be overwritten or lose records. Storage checks SHALL NOT decide whether remote work fulfills a proposal.
 
-### Requirement: Safe single-document persistence
-Pending-work mutations SHALL use locked atomic read-modify-write updates and validate stored data. Stale mutations SHALL be detected and unrelated proposals/context preserved. Malformed or unsupported documents SHALL produce actionable errors rather than be silently replaced or normalized with data loss.
+#### Scenario: Conflicting local edits
+- **WHEN** two writers submit conflicting local edits based on the same earlier data
+- **THEN** the stale edit is rejected rather than overwriting the accepted change
+- **AND** the agent can reload the proposal and discuss any remaining disagreement
 
 #### Scenario: Different proposals updated concurrently
-- **WHEN** two processes update distinct proposals in the same JSON pending-work document
+- **WHEN** two processes update distinct proposals in the same document
 - **THEN** both accepted changes survive without overwriting unrelated records
 
 #### Scenario: Invalid stored document
-- **WHEN** the canonical pending-work document contains malformed or unsupported data
+- **WHEN** the document contains malformed or unsupported data
 - **THEN** access reports the problem and mutation does not overwrite the document
 
-### Requirement: Durable context and contributions
-Proposals SHALL retain provenance and links to supporting evidence independently of Bench lifetime. Agents SHALL be able to contribute separate discoverable proposal/context files; parent guidance SHALL consolidate accepted contributions into canonical proposals. Cleanup SHALL preserve referenced, unresolved, or uniquely useful evidence and historical outcomes.
+### Requirement: Evidence survives Bench removal
+Proposals SHALL keep links to sources and supporting evidence independently of Bench lifetime. Child agents SHALL be able to leave separate discoverable notes for the parent to review and accept into the store. Cleanup SHALL preserve referenced, unresolved, or uniquely useful evidence and historical outcomes.
 
 #### Scenario: Originating Bench closes
 - **WHEN** a child contributes notes and its originating Bench is removed
-- **THEN** the parent can still discover the proposal, targets, rationale, and evidence
-- **AND** Bench cleanup does not remove pending-work proposals or their referenced context
+- **THEN** the parent can still discover the proposal, targets, reasons, and evidence
+- **AND** Bench cleanup does not remove saved proposals or their referenced context
 
-#### Scenario: Incorporated proposal is cleaned up
-- **WHEN** useful information has been consolidated and no live references or unresolved evidence require the contribution file
-- **THEN** explicit housekeeping can remove it without losing retained rationale or provenance
+#### Scenario: Incorporated contribution is cleaned up
+- **WHEN** useful information has been saved and no references or unresolved evidence require the contribution file
+- **THEN** explicit housekeeping can remove it without losing retained reasons or sources
 
-### Requirement: Revision-aware local lifecycle
-The pending-work store SHALL distinguish pending, completed, and discarded intent and retain retrievable prior revisions and outcome notes. Completion SHALL require explicit revision attribution and evidence or user confirmation. Script generation SHALL NOT complete intent. Uncertain outcomes SHALL remain visible on pending work.
+### Requirement: Record status and explanations
+The store SHALL distinguish `pending`, `completed`, and `discarded` proposals and retain earlier content and brief dated update notes. Tools SHALL allow the agent to record a supported decision without matching an execution revision or supplying a structured result file. Preparing a script SHALL NOT complete work. Unresolved outcomes SHALL remain visible on pending proposals.
 
 #### Scenario: Script is prepared
 - **WHEN** selected proposals are included in a generated script
-- **THEN** they remain pending until follow-up establishes their outcomes
+- **THEN** they remain pending until follow-up establishes what happened
 
-#### Scenario: Old script succeeds after revision
-- **WHEN** results report success for content that has since been revised
-- **THEN** that outcome can be recorded against the historical revision
-- **AND** it does not by itself complete the current proposal
+#### Scenario: User confirms completion
+- **WHEN** the user clearly confirms they performed the proposed change
+- **THEN** the agent can record completion and a note explaining the confirmation
+- **AND** no script result, fingerprint match, or mandatory GitHub check is required
 
 #### Scenario: Outcome is uncertain
-- **WHEN** a script may have published but reliable confirmation is unavailable
-- **THEN** the proposal remains pending with visible uncertainty
-- **AND** absence of confirmation does not justify blindly repeating the write
+- **WHEN** a script may have published but available evidence does not establish what happened
+- **THEN** the proposal remains pending with an uncertainty note
+- **AND** missing or failure output does not justify blindly repeating the write
 
-### Requirement: Inferred conversational updates
-Agent guidance SHALL infer affected proposals and remaining work from user statements and context, using local mutation tools to record attributed updates. Unambiguous user confirmation SHALL suffice without a script result or mandatory remote check. The agent SHALL ask when the target or scope is genuinely unclear, not require users to supply proposal IDs or revisions.
+### Requirement: Agent judges what remains
+Agent guidance SHALL compare current proposals with scripts, ordinary output, user statements, saved context, and read-only GitHub checks where useful. It SHALL record what happened and preserve remaining work. Fingerprints SHALL be optional context, not proof or completion gates. The feature SHALL NOT require unique publication-revision IDs or a record of every execution attempt.
+
+#### Scenario: Old script posts earlier text
+- **WHEN** a returned script shows earlier comment text and its output reports that the comment was posted
+- **THEN** the agent compares that action with the user's current goal and explains whether the proposal should stay pending, change, or be completed
+- **AND** the decision does not require matching execution and proposal fingerprints
+
+#### Scenario: Text changes back to its earlier wording
+- **WHEN** a proposal changes and later returns to the same text, and evidence of an earlier action is supplied
+- **THEN** the agent judges whether that action fulfills the current goal using the available context
+- **AND** matching text alone neither proves completion nor requires an extra revision ID
+
+#### Scenario: Evidence disagrees
+- **WHEN** output, user statements, or current GitHub state appear to disagree
+- **THEN** the agent uses context and further checks where useful to work out what happened
+- **AND** it asks a focused question if the disagreement remains genuinely unclear
+
+### Requirement: Accept conversational updates
+Agent guidance SHALL infer affected proposals and remaining work from user statements and context. It SHALL ask when the target or scope is genuinely unclear, not require users to supply proposal IDs, revisions, or result files.
 
 #### Scenario: User handled the comment
 - **WHEN** the user says they posted the proposed issue comment and context makes the scope clear
-- **THEN** the agent records user-confirmed completion of that intent
+- **THEN** the agent records user-confirmed completion of the comment
 - **AND** distinct pending label changes remain pending
 
 #### Scenario: Partial work within a proposal
 - **WHEN** user confirmation covers only part of a proposal
-- **THEN** the agent records what was handled and preserves the unhandled intent, refining the pending proposal if necessary
-- **AND** prior content and the reason for the update remain retrievable
+- **THEN** the agent records what was handled and updates the proposal to keep the unhandled work pending
+- **AND** earlier content and the reason for the update remain available
 
 #### Scenario: Ambiguous update
 - **WHEN** "I updated that issue already" could refer to several different targets or changes
-- **THEN** the agent asks the focused clarification needed before completing uncertain intent
+- **THEN** the agent asks the focused question needed before marking unclear work complete
 
-### Requirement: Existing PR decision storage remains separate
-The feature SHALL leave canonical PR decision storage, buckets, and analysis history unchanged. Pending-work proposals SHALL NOT be encoded as decision observation text or require generalized issue decisions. Shared context and guidance SHALL be able to consult existing decisions without replacing them.
+### Requirement: PR decisions remain separate
+The feature SHALL leave PR decision storage, buckets, and analysis history unchanged. Proposals SHALL NOT be stored as decision observation text or require issue decisions. Agents SHALL be able to consult existing decisions without replacing them.
 
 #### Scenario: Comment is completed
 - **WHEN** the agent records a proposed PR comment as completed
 - **THEN** that change does not implicitly alter the PR bucket or analysis record
 - **AND** separately required PR analysis recording still uses the existing decision workflow
 
-### Requirement: No pending-work approval or execution protocol
-Retaining, viewing, selecting, or revising intent SHALL NOT constitute publication authority. Pending-work resources SHALL NOT require approval markers, immutable execution bundles, executable dependencies, or an automatic executor/result importer. Generating a handoff SHALL require a user request separate from merely storing intent.
+### Requirement: No implied approval or execution
+Saving, viewing, selecting, or revising proposals SHALL NOT authorize publication. Pending-work resources SHALL NOT require approval markers, frozen execution bundles, execution dependencies, or an automatic executor/result importer. Generating a handoff SHALL require a user request separate from merely saving proposals.
 
 #### Scenario: User keeps proposals
 - **WHEN** the user decides several proposals are worth retaining
-- **THEN** they remain stored without granting publication authority or generating a script automatically
+- **THEN** they remain saved without granting publication authority or generating a script automatically
 
-#### Scenario: Pending-work resources load
+#### Scenario: Package loads
 - **WHEN** the package loads and exposes local pending-work tools
 - **THEN** no GitHub-write executor or approval-granting tool is registered
 
@@ -149,9 +167,9 @@ Existing draft save/clear/list/load contracts and viewer access SHALL remain sup
 #### Scenario: Existing tool saves a review
 - **WHEN** a caller saves a valid prospective review through the existing interface
 - **THEN** the result retains its compatible JSON output path and exposes its proposal identity and pending-work path
-- **AND** inline comments and revision attribution are not lost
+- **AND** inline comments and the reviewed commit are not lost
 
 #### Scenario: Clear current review
 - **WHEN** the existing clear tool clears a prospective review
 - **THEN** that review no longer appears pending in either view
-- **AND** other proposal kinds, historical content/outcomes, and analysis decisions remain intact
+- **AND** other proposal kinds, historical content and notes, and analysis decisions remain intact
