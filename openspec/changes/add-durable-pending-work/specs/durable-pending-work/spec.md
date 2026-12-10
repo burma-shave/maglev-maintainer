@@ -156,20 +156,43 @@ Saving, viewing, selecting, or revising proposals SHALL NOT authorize publicatio
 - **WHEN** the package loads and exposes local pending-work tools
 - **THEN** no GitHub-write executor or approval-granting tool is registered
 
-### Requirement: Existing review-draft compatibility
-Existing draft save/clear/list/load contracts and viewer access SHALL remain supported without destructive JSON migration. Event, body, inline comments, commit attribution, and review validation SHALL be preserved. Pending-work operations SHALL NOT replace PR analysis history, launch reviews or Benches, or infer approval from no findings.
+### Requirement: Direct review-draft integration
+Existing draft save/clear/list/load tool names and the viewer command SHALL operate directly on canonical pending-work proposals. Newly saved reviews SHALL preserve event, body, inline comments, commit attribution, and review validation. The feature SHALL NOT create per-PR draft JSON files, compatibility exports, or a synchronization/recovery layer for a second store.
 
-#### Scenario: Existing installation adopts pending work
-- **WHEN** an installation with JSON drafts and analysis decisions adopts pending-work storage
-- **THEN** existing interfaces still locate and display the drafts without duplicates
-- **AND** original JSON and saved analysis history remain available
+#### Scenario: Shared review state
+- **WHEN** a review is saved or updated through the review-draft or pending-work interface
+- **THEN** listing, loading, and viewing that review reads the same canonical proposal
+- **AND** no export, file repair, or synchronization step is required
+
+#### Scenario: Repository-specific selection
+- **WHEN** reviews are saved for the same PR number in different repositories
+- **THEN** explicit repository/PR selection distinguishes their canonical proposals
+- **AND** accessing one does not replace or return the other
 
 #### Scenario: Existing tool saves a review
 - **WHEN** a caller saves a valid prospective review through the existing interface
-- **THEN** the result retains its compatible JSON output path and exposes its proposal identity and pending-work path
+- **THEN** the result exposes its proposal identity and pending-work path instead of a per-PR JSON output path
 - **AND** inline comments and the reviewed commit are not lost
 
 #### Scenario: Clear current review
 - **WHEN** the existing clear tool clears a prospective review
 - **THEN** that review no longer appears pending in either view
 - **AND** other proposal kinds, historical content and notes, and analysis decisions remain intact
+
+#### Scenario: Draft selection without file paths
+- **WHEN** a caller loads or views a saved draft
+- **THEN** it selects by repository/PR or proposal identity as appropriate to the interface
+- **AND** draft-file path parameters and file-path viewer arguments are retired rather than backed by compatibility files
+
+#### Scenario: Draft operations have no workflow side effects
+- **WHEN** a caller accesses, saves, or clears a draft
+- **THEN** analysis history is not replaced and no review, Bench, or script is launched or generated
+- **AND** no findings alone is not treated as approval
+
+### Requirement: No existing-data migration
+The feature SHALL NOT import, convert, or migrate existing draft data, discover legacy drafts, or track migration source hashes. Legacy JSON SHALL NOT be used as canonical pending-work input. Adoption SHALL leave legacy artifacts and saved analysis decisions untouched.
+
+#### Scenario: Adoption without existing-data migration
+- **WHEN** an installation containing legacy JSON drafts adopts pending-work storage or accesses the draft tools
+- **THEN** legacy-only files are not imported, converted, or treated as current pending reviews
+- **AND** adoption does not move or delete legacy artifacts or alter saved analysis decisions

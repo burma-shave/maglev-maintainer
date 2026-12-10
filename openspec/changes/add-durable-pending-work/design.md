@@ -23,6 +23,8 @@ The agent, not a tracking system, works out how script output, user updates, and
 - A service or tool that publishes to GitHub, runs scripts, or imports results automatically.
 - Approval markers, frozen handoff bundles, or a system for ordering dependent actions.
 - A dedicated pending-work UI.
+- Importing or migrating existing draft data, discovering legacy drafts, or tracking source hashes for migration.
+- Per-PR draft JSON files, compatibility exports, or synchronization/recovery machinery for a second draft store.
 - Tracking every execution attempt or requiring script revisions to match stored revisions.
 - Preventing duplicate remote writes across machines, guaranteeing that a write happens exactly once, or automatically undoing writes.
 - Replacing PR decisions or analysis history, adding issue decisions, or building a general-purpose memory system.
@@ -116,13 +118,15 @@ Action summaries, normal command output, URLs, and brief errors are enough for f
 
 When the script and output come back, the agent reads them and compares what happened with current pending work. It can check GitHub or ask a focused question if needed, then update proposals through the local tools with a brief explanation. Missing JSON output or different fingerprints do not block a well-supported update. Leave genuinely unclear work pending with a note. Do not add an automatic result importer, watcher, or remote tracking service.
 
-### 6. Keep existing review-draft interfaces working
+### 6. Back review-draft tools and viewing directly with pending work
 
-Keep the existing save, clear, list, and load names and parameters, review event/body/comment behavior, compatible JSON `outputPath`, and viewer command. Import existing JSON when explicitly accessed, not at startup. Track the source and its hash to avoid duplicate imports. Report malformed drafts without deleting or replacing them.
+Keep the existing save, clear, list, and load tool names and viewer command. Preserve PR/repository selection, review event/body/comment behavior, reviewed-commit attribution, and validation. These operations read and write canonical pending-work proposals through shared domain functions; there is no separate per-PR JSON file or export layer.
 
-After import, the pending-work file is the source of truth. Existing per-PR JSON files become compatibility exports that can be rebuilt from it. Keep the existing Maglev path; give other repositories separate paths so the same PR number does not cause a collision. Retain the original JSON source artifacts.
+Select reviews by explicit repository and PR or by proposal identity where appropriate, so repositories with the same PR number do not collide. Return proposal identity and the pending-work path rather than a per-PR JSON `outputPath`. Retire draft-file `path` inputs and file-path viewer arguments; update their schemas, callers, skills, workspace capabilities, and documentation to use PR/proposal selection. Keeping tool names does not require preserving obsolete file-path contracts.
 
-List, load, and view operations repair exports if needed without creating duplicate proposals. Clear discards only the current pending review, not other kinds of work or history. If writing the main file succeeds but exporting is interrupted, recover on the next explicit access. Do not change saved analysis decisions. Importing or clearing drafts does not approve anything, generate scripts, start Benches, or launch reviews.
+Save creates or updates the current pending review without duplicate entries and retains useful earlier content and notes. List, load, and view read the same canonical proposals, so edits are immediately visible without synchronization or export recovery. Report malformed canonical reviews rather than silently dropping content. Clear discards only the current pending review, preserving other proposal kinds, historical content, and analysis decisions. No draft operation creates, repairs, moves, or deletes per-PR JSON files.
+
+Existing data does not need to be migrated. Do not add legacy discovery, import, conversion, source-hash tracking, or a fallback that adopts old JSON on access. Legacy-only files do not become current pending reviews, and adoption leaves them untouched. Accessing, saving, or clearing drafts does not approve anything, generate scripts, start Benches, or launch reviews.
 
 Keep review validation: use a consistent PR head and diff, handle quoted and renamed paths, and validate every inline comment. These checks apply to review saves, not every kind of proposal. PR analysis history still belongs in decisions through the analysis-record workflow.
 
@@ -136,14 +140,16 @@ Keep review validation: use a consistent PR head and diff, handle quoted and ren
 - [Output is unreadable by the agent or exposes secrets] -> Agree on file paths and permissions when capturing output. Keep it nonsensitive and test with separate users where available.
 - [An old script runs, or a script runs twice] -> Show targets, text, and relevant checks. Explain duplicate-write risks and investigate unclear attempts before rerunning.
 - [Output or a fingerprint is treated as proof] -> Compare what actually happened with the current goal; do not mark work done automatically.
-- [Compatibility JSON falls out of sync] -> Track import sources, rebuild exports, test interrupted writes and duplicate imports, and keep original files.
+- [Review tools and pending-work tools diverge] -> Use the same canonical proposals and shared domain functions, not a second store or synchronization layer. Test cross-tool visibility and repository/PR selection.
 
-## Migration Plan
+## Rollout Plan
 
-1. Add the JSON schema, store, and configured paths. Do not create or migrate state at startup or publish anything.
+Existing-data migration is out of scope. Legacy JSON is not imported or discovered, either at startup or on explicit draft access. Leave pre-existing artifacts alone during adoption; no migration machinery or cleanup is needed.
+
+1. Add the JSON schema, store, and configured paths. Do not create state at startup or publish anything.
 2. Add local tools and guidance for reviewing proposals, accepting child contributions, and recording what happened and what remains.
-3. Adapt the existing review interfaces without deleting original drafts; test export recovery.
+3. Adapt the existing review tools and viewer to canonical pending-work proposals directly. Replace obsolete file-path inputs/outputs, test cross-tool visibility, and verify no separate draft files are created or adopted.
 4. Update handoff and artifact guidance for readable scripts and simple output. Test with stubbed `gh` only.
 5. Update README, architecture docs, and maintainer instructions.
 
-If adoption is rolled back, retain original JSON, compatibility exports, pending-work data, supporting evidence, and generated scripts. Do not move state or run cleanup implicitly.
+If adoption is rolled back, retain pending-work data, supporting evidence, generated scripts, and any pre-existing legacy artifacts. Do not move state, convert data, or run cleanup implicitly.
