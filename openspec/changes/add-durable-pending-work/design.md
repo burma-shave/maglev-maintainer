@@ -52,7 +52,7 @@ Keep proposed Markdown bodies as JSON strings. Keep inline review comments as st
 
 Content fingerprints may help compare proposals, but they are optional context. They do not prove that something was posted or decide whether work is complete.
 
-The supported changes are listed in the proposal: comments, reviews, new issues, review-thread resolution, PR descriptions, and labels. A proposal can be saved even if a high-level `gh` command cannot carry it out. Saving an idea does not require checking GitHub's current state or preparing an executable plan.
+The supported changes are listed in the proposal: comments, reviews, new issues, review-thread resolution, PR descriptions, and labels. A proposal can be saved even if a high-level `gh` command cannot carry it out. Saving an idea does not require an executable plan. As agreed during implementation, common operations own persistence and kind-specific operations own content checks. Review-content creation or changes use the same read-only GitHub head/diff validation through both generic pending-work tools and review-draft wrappers. Other kinds, and review status/note/private-context updates without content changes, remain local.
 
 Activity notes describe related work, such as triaging several issues or investigating one PR. A proposal can relate to several activities. These links help the agent find and understand work; they do not define execution order or require related proposals to be run together. An activity note can also say that an issue needs no changes, without creating a proposal.
 
@@ -128,7 +128,7 @@ Save creates or updates the current pending review without duplicate entries and
 
 Existing data does not need to be migrated. Do not add legacy discovery, import, conversion, source-hash tracking, or a fallback that adopts old JSON on access. Legacy-only files do not become current pending reviews, and adoption leaves them untouched. Accessing, saving, or clearing drafts does not approve anything, generate scripts, start Benches, or launch reviews.
 
-Keep review validation: use a consistent PR head and diff, handle quoted and renamed paths, and validate every inline comment. These checks apply to review saves, not every kind of proposal. PR analysis history still belongs in decisions through the analysis-record workflow.
+Keep review validation: use a consistent PR head and diff, handle quoted and renamed paths, and validate every inline comment. These checks apply to review-content saves through either interface, not every kind of proposal or local status/note updates. Generic tools and dedicated review wrappers share kind-specific operations rather than implementing different validation rules. PR analysis history still belongs in decisions through the analysis-record workflow.
 
 ## Risks / Trade-offs
 

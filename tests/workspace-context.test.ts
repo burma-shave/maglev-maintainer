@@ -9,7 +9,6 @@ const paths = {
 	decisionsFile: "/var/lib/maglev-maintainer/state/decisions.json",
 	benchStateDir: "/var/lib/maglev-maintainer/benches",
 	checkoutDir: "/var/lib/maglev-maintainer/checkouts",
-	reviewJsonDir: "/var/lib/maglev-maintainer/review-json",
 	companionReposDir: "/var/lib/maglev-maintainer/companion-repos",
 };
 

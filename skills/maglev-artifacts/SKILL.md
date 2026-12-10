@@ -37,6 +37,8 @@ artifacts merely to make their layout more consistent.
 | Documentation explicitly intended for a repository commit | Follow that repository's documentation instructions and existing layout |
 | Canonical wiki specifications or approved wiki updates | Follow the relevant wiki skill and repository instructions |
 | Generated privileged handoff scripts | Returned `artifacts.generatedScriptsDir`; follow `../maglev-handoff-script/SKILL.md` for generation and validation, never execute merely because a script was generated |
+| Canonical proposed GitHub changes and shared activity notes | Returned `state.pendingWorkFile`; use `../maglev-pending-work/SKILL.md` and local pending-work tools, never ad-hoc JSON mutation |
+| Pending-work supporting evidence and unaccepted child contributions | Returned `artifacts.pendingContextDir`; create/discover unique contribution directories through `maglev_pending_work_context`; parent reviews and accepts canonical changes |
 | Prospective GitHub review JSON, triage state, Bench manifests, and runtime files/logs | Use their dedicated maintainer tools; do not manually mutate or move tool-owned artifacts |
 
 The existing general release plan is:
@@ -62,6 +64,40 @@ configuration are tool-owned and must not be overwritten as working documents.
 Respect an explicitly requested destination, subject to repository instructions.
 Explain any conflict before proceeding. Local plans are not automatically
 canonical specs or wiki updates just because they contain design decisions.
+
+## Pending proposals and retained evidence
+
+Use `maglev_pending_work_list` to find related intent across activities and
+`maglev_pending_work_load` to review selected proposals together in conversation,
+not one storage file at a time. Refine existing intent rather than duplicate it;
+keep useful sources and explain contradictions. Activity notes can record no
+proposed change (for example, issue 8 needs no change after bulk triage).
+Pending-work state/evidence is independent of Bench cleanup. A closed Bench,
+completed proposal, or old contribution is not a cleanup instruction: preserve
+referenced, unresolved, and uniquely useful material, including historical links.
+Cleanup requires explicit housekeeping and parent review/acceptance.
+
+PR decision schemas, buckets, and analysis history remain unchanged; do not create
+issue decisions or store proposals in decision observation strings. Saving,
+keeping, or selecting a proposal never publishes, requests a script, or completes
+work. Continue using the dedicated review-draft tools for settled PR findings;
+those tools are wrappers over the same canonical pending-work review proposals.
+There are no per-PR draft files, exports, or synchronization; legacy files are not
+migrated or adopted. Select reviews by repository/PR or proposalId. Both interfaces
+share head/diff checks for review-content saves; status/note updates stay local.
+Offline review-content saves are not implemented. Do not create duplicate reviews.
+
+## Requested handoffs
+
+On a separate user request, follow `maglev-handoff-script`: default to standalone
+readable Bash, respecting a requested language/format override. Show explicit
+repositories, targets, visible literal text, and direct high-level `gh` writes;
+simple loops and small named helpers are fine. Proposal IDs/fingerprints are
+optional references, not execution requirements. Scripts must not read canonical
+pending work at runtime. Ordinary output is enough; separate output files and
+JSON remain optional. Generating or syntax-checking a script neither publishes
+nor completes work. Unsupported operations require agreement on alternatives,
+not a silent raw-API fallback. Keep generated scripts outside Bench cleanup.
 
 ## Find, write, and maintain working artifacts
 

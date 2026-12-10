@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createPendingContext, listPendingContexts } from "../extensions/pending-work-context.ts";
+import { createProposal, updateProposal } from "../extensions/pending-work-operations.ts";
+import { listPendingProposals, loadPendingProposals, savePendingActivity } from "../extensions/pending-work.ts";
+import { loadPendingWork } from "../extensions/pending-work-store.ts";
+import { listReviewJsonArtifacts } from "../extensions/review-json-store.ts";
+import { makeDecision, makeDecisionsFile } from "../testdata/fixtures.ts";
+import type { PendingKind, PendingRevision } from "../extensions/pending-work-schema.ts";
+const remote = { runJson: async <T>() => ({ number: 9, headRefOid: "a".repeat(40) }) as T, runText: async () => "" };
+const offline = { runJson: async () => { throw Error('offline'); }, runText: async () => { throw Error('offline'); } };
+const note = (text: string, source: "agent" | "user" = "agent", outcome?: "unknown") => ({ at: "2026-12-10T12:00:00Z", source, text, ...(outcome ? { outcome } : {}) });
+
+test("bulk triage, PR review/follow-up, and single-issue updates share durable intent without execution grouping", async t => {
+	const root = await mkdtemp(join(tmpdir(), 'pending-workflow-')); t.after(() => rm(root, { recursive: true, force: true }));
+	const file = join(root, 'state', 'pending-work.json'), decisions = join(root, 'state', 'decisions.json');
+	await mkdir(join(root, 'state'));
+	const originalDecisions = JSON.stringify(makeDecisionsFile([makeDecision(9, { bucket: 'pinned', observations: ['analysis: at=2026-12-10T10:00:00Z; older findings retained'] })]));
+	await writeFile(decisions, originalDecisions);
+	const child = await createPendingContext(join(root, 'pending-work', 'context'), 'Child evidence: tests missing');
+	const bulk = await savePendingActivity(file, { summary: 'Bulk issue triage', context: [child.notePath], notes: [{ at: '2026-12-10T12:00:00Z', text: 'Issue 8 needs no change' }] });
+	const followup = await savePendingActivity(file, { summary: 'Later PR investigation', context: [child.notePath], notes: [] });
+	const input = (kind: PendingKind, number: number, payload: Record<string, unknown>): PendingRevision => ({ kind, target: { repo: 'OneBusAway/maglev', type: kind === 'issue-create' ? 'repository' : kind.startsWith('pr-') ? 'pr' : 'issue', ...(kind === 'issue-create' ? {} : { number }) }, payload, rationale: 'Accepted child evidence', context: [child.notePath], activities: [bulk.activity.id], disposition: 'pending', notes: [] });
+	let comment = await createProposal(file, input('issue-comment', 7, { body: 'Please add tests' }), offline);
+	const labels = await createProposal(file, input('labels', 7, { add: ['needs-tests'], remove: ['triage'] }), offline);
+	const review = await createProposal(file, { ...input('pr-review', 9, { event: 'REQUEST_CHANGES', body: 'Fix empty input', comments: [] }), activities: [bulk.activity.id, followup.activity.id] }, remote);
+	const issue = await createProposal(file, { ...input('issue-create', 0, { title: 'Follow-up regression coverage', body: 'Track broader cases' }), activities: [followup.activity.id] }, offline);
+	await createProposal(file, input('pr-comment', 9, { body: 'Separate compatibility question' }), offline);
+	comment = await updateProposal(file, comment.proposal.id, comment.editToken, { changes: { payload: { body: 'Please add tests for empty input' }, activities: [bulk.activity.id, followup.activity.id] }, note: note('Later activity refines existing comment rather than duplicating') }, offline);
+	assert.equal((await listPendingProposals(file, { target: { type: 'issue', number: 8 } })).total, 0);
+	const selected = await loadPendingProposals(file, [review.proposal.id, issue.proposal.id]);
+	assert.equal(selected.proposals.length, 2); assert.equal(selected.activities.length, 2);
+	// Selecting/keeping work and preparing a requested script perform no status mutation.
+	await writeFile(join(root, 'requested-handoff.sh'), await readFile(new URL('../testdata/handoff-example.sh', import.meta.url), 'utf8'), { mode: 0o755 });
+	assert.ok((await loadPendingWork(file)).proposals.every(p => p.disposition === 'pending'));
+	const bench = join(root, 'benches', 'pr-9'); await mkdir(bench, { recursive: true }); await rm(bench, { recursive: true });
+	assert.ok((await listPendingContexts(join(root, 'pending-work', 'context'), file))[0].references.length > 0);
+	await readFile(child.notePath, 'utf8');
+	// These are explicit test-agent judgments from ordinary/user evidence, not a reconciler.
+	comment = await updateProposal(file, comment.proposal.id, comment.editToken, { note: note('Old script posted Please add tests; current empty-input goal may remain unmet', 'agent', 'unknown') }, offline);
+	assert.equal(comment.proposal.disposition, 'pending');
+	comment = await updateProposal(file, comment.proposal.id, comment.editToken, { changes: { disposition: 'completed' }, note: note('User confirmed they posted the refined comment manually; no result file supplied', 'user') }, offline);
+	const partial = await updateProposal(file, labels.proposal.id, labels.editToken, { changes: { payload: { add: [], remove: ['triage'] } }, note: note('User confirmed needs-tests added; triage removal remains', 'user') }, offline);
+	assert.equal(partial.proposal.disposition, 'pending');
+	assert.deepEqual(partial.proposal.history[0].payload, { add: ['needs-tests'], remove: ['triage'] });
+	assert.equal(comment.proposal.history[0].payload.body, 'Please add tests');
+	assert.equal((await listReviewJsonArtifacts({}, { pendingWorkFile: file }))[0].proposalId, review.proposal.id);
+	assert.equal((await listPendingProposals(file)).total, 4);
+	assert.equal(await readFile(decisions, 'utf8'), originalDecisions);
+});

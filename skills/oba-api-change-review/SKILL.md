@@ -173,7 +173,7 @@ A short plain-English summary of what the analysis found. Note anything that is 
 
 ### Prospective PR review draft
 
-Whenever this analysis settles actionable findings for an identified PR, automatically follow `../maglev-pr-review-draft/SKILL.md` and save a prospective draft. No separate draft request or `--output` flag is needed. Include the draft path/event or a concrete save blocker in the final response. For branch/working-tree/proposal analysis without an identified PR, report that limitation rather than inventing a PR number.
+Whenever this analysis settles actionable findings for an identified PR, automatically follow `../maglev-pr-review-draft/SKILL.md` and save a prospective draft. No separate draft request or `--output` flag is needed. Include the proposal identity, pending-work path/event or a concrete save blocker in the final response. For branch/working-tree/proposal analysis without an identified PR, report that limitation rather than inventing a PR number.
 
 ### Durable PR analysis record (always, independent of `--output`)
 

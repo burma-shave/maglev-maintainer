@@ -1,29 +1,34 @@
 import { DISPLAY_NAME, INFO_COMMAND, STATUS_COMMAND } from "./identity.ts";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
-import { unlink } from "node:fs/promises";
 import { formatMaglevCheckout, resolveMaglevCheckout } from "./maglev-checkout.ts";
+import { registerPendingWorkTools } from "./pending-work-tools.ts";
 import { registerApiRuntimeTools } from "./api-runtime-tools.ts";
 import { registerGeneralBenchTools } from "./bench-tools.ts";
 import { loadBenchDefinitions } from "./bench-registry.ts";
-import { type ExtensionAPI, type ExtensionCommandContext, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionCommandContext, truncateHead, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { Box, matchesKey, Text, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { collectAllBenchStates, listBenches } from "./bench.ts";
 import { deleteDecision, getDecision, listDecisions, saveDecision } from "./decisions.ts";
 import { refreshMetadata } from "./github.ts";
 import { buildQueueModel, formatQueueReportLines, queueCounts } from "./queue-core.ts";
 import { CompanionReposParamsSchema, DecisionsParamsSchema, LoadMetadataParamsSchema, MaglevCheckoutParamsSchema, NeedsInferenceParamsSchema, RefreshMetadataParamsSchema, ReviewJsonClearParamsSchema, ReviewJsonListParamsSchema, ReviewJsonLoadParamsSchema, ReviewJsonParamsSchema, SnapshotStalenessParamsSchema, StateQueryParamsSchema, WorkspaceContextParamsSchema } from "./schemas.ts";
-import { BENCH_CHECKOUTS_DIR, BENCH_STATE_DIR, COMPANION_REPOS_DIR, DECISIONS_FILE, MAINTAINER_ROOT, REVIEW_JSON_DIR, SNAPSHOT_FILE, STATE_DIR } from "./paths.ts";
+import { BENCH_CHECKOUTS_DIR, BENCH_STATE_DIR, COMPANION_REPOS_DIR, DECISIONS_FILE, MAINTAINER_ROOT, PENDING_WORK_FILE, SNAPSHOT_FILE, STATE_DIR } from "./paths.ts";
 import { loadDecisions, loadSnapshot, loadSnapshotOptional, writeDecisions } from "./state.ts";
 import { writeReviewJson } from "./review-json.ts";
-import { clearReviewJsonArtifact, formatReviewJsonArtifactLine, listReviewJsonArtifacts, loadReviewJsonArtifact, type LoadedReviewJsonArtifact } from "./review-json-store.ts";
+import { parseReviewJsonCommandArgs, clearReviewJsonArtifact, formatReviewJsonArtifactLine, listReviewJsonArtifacts, loadReviewJsonArtifact, type LoadedReviewJsonArtifact } from "./review-json-store.ts";
 import { checkSnapshotStaleness, formatSnapshotStaleness } from "./snapshot-staleness.ts";
 import { buildStateQuery, formatStateQueryJson } from "./state-query.ts";
 import { getMaintainerStatus, type MaintainerStatus } from "./status.ts";
 import { assessRecommendation, compactPrLine, computeNeedsInference, listPrsNeedingInference, loadPrMetadata } from "./triage.ts";
 import { decisionGetToolResult, decisionListToolResult, loadMetadataToolResult, needsInferenceToolResult } from "./triage-tool-results.ts";
-import { atomicWriteJson, commandSucceeds, runJson, runText, toolResult } from "./utils.ts";
+import { commandSucceeds, runJson, runText, toolResult } from "./utils.ts";
 import { buildWorkspaceContext, formatWorkspaceContext } from "./workspace-context.ts";
 import { formatCompanionReposReport, resolveCompanionRepos } from "./companion-repos.ts";
+
+function reviewResult(text: string, details: Record<string, unknown>) {
+	const truncated = truncateHead(text);
+	return toolResult(truncated.content + (truncated.truncated ? `\n[Truncated at 2000 lines/50 KiB. Full canonical content: ${PENDING_WORK_FILE}; read with offset/limit.]` : ""), details);
+}
 
 interface MaglevReportEntryData {
 	lines: string[];
@@ -54,16 +59,6 @@ function formatMaintainerStatus(status: MaintainerStatus): string {
 	].join("\n");
 }
 
-function parseReviewJsonCommandArgs(args: string): { pr?: number; path?: string; error?: string } {
-	const tokens = args.trim().split(/\s+/).filter(Boolean);
-	if (tokens.length === 0) return {};
-	if (tokens.length > 1) return { error: "Usage: /maglev-pr-review-draft [PR number | path]" };
-	const token = tokens[0]!;
-	const normalized = token.replace(/^#/, "");
-	if (/^\d+$/.test(normalized)) return { pr: Number(normalized) };
-	return { path: token };
-}
-
 function wrapReviewViewerLines(markdown: string, width: number): string[] {
 	const innerWidth = Math.max(20, width);
 	return markdown.split("\n").flatMap((line) => line.trim() ? wrapTextWithAnsi(line, innerWidth) : [""]);
@@ -86,7 +81,7 @@ async function showReviewJsonViewer(loaded: LoadedReviewJsonArtifact, ctx: Exten
 			const visible = cachedLines.slice(scroll, scroll + viewport).map((line) => truncateToWidth(line, bodyWidth));
 			return [
 				theme.fg("accent", theme.bold(`PR review JSON #${loaded.pr} • ${loaded.event} • ${loaded.commentCount} inline comment${loaded.commentCount === 1 ? "" : "s"}`)),
-				theme.fg("dim", truncateToWidth(loaded.path, bodyWidth)),
+				theme.fg("dim", truncateToWidth(loaded.proposalId, bodyWidth)),
 				theme.fg("dim", "j/k or arrows scroll • pgup/pgdn page • d discuss with agent • q/esc close"),
 				theme.fg("dim", "─".repeat(Math.min(bodyWidth, 120))),
 				...visible,
@@ -115,6 +110,7 @@ async function showReviewJsonViewer(loaded: LoadedReviewJsonArtifact, ctx: Exten
 
 export default function maglevMaintainer(pi: ExtensionAPI) {
 	registerApiRuntimeTools(pi);
+	registerPendingWorkTools(pi);
 	registerGeneralBenchTools(pi);
 	pi.registerEntryRenderer<MaglevReportEntryData>("maglev-pr-queue-report", (entry, _options, theme) => renderReportEntry(entry.data?.lines ?? ["Maglev PR queue report unavailable."], theme));
 	// Retain renderers for historical transcript entries, not retired commands.
@@ -126,7 +122,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 	pi.registerCommand(INFO_COMMAND, {
 		description: `Show info for the in-development ${DISPLAY_NAME} package`,
 		handler: async (_args, ctx) => {
-			ctx.ui.notify(`${DISPLAY_NAME} loaded. Commands: /maglev-benches, /maglev-bench-start, /maglev-bench-inspect, /maglev-bench-close, /maglev-bench-associate-pr, /maglev-bench-resolve-pr, /maglev-bench-reset, /maglev-prs, /maglev-pr-review-draft, /${STATUS_COMMAND}. Tools: maglev_bench_list, maglev_bench_inspect, maglev_bench_start, maglev_bench_close, maglev_bench_associate_pr, maglev_workspace_context, maglev_checkout, maglev_companion_repos_resolve, maglev_api_runtime_start, maglev_api_runtime_stop, maglev_api_runtime_status, maglev_pr_snapshot_staleness, maglev_pr_refresh_metadata, maglev_pr_load_metadata, maglev_pr_state_query, maglev_pr_needs_inference, maglev_pr_decisions, maglev_bench_resolve_pr, maglev_bench_reset, maglev_pr_review_draft_save, maglev_pr_review_draft_clear, maglev_pr_review_draft_list, maglev_pr_review_draft_load. Snapshot: ${SNAPSHOT_FILE}`, "info");
+			ctx.ui.notify(`${DISPLAY_NAME} loaded. Commands: /maglev-benches, /maglev-bench-start, /maglev-bench-inspect, /maglev-bench-close, /maglev-bench-associate-pr, /maglev-bench-resolve-pr, /maglev-bench-reset, /maglev-prs, /maglev-pr-review-draft, /${STATUS_COMMAND}. Tools: maglev_bench_list, maglev_bench_inspect, maglev_bench_start, maglev_bench_close, maglev_bench_associate_pr, maglev_workspace_context, maglev_checkout, maglev_companion_repos_resolve, maglev_api_runtime_start, maglev_api_runtime_stop, maglev_api_runtime_status, maglev_pr_snapshot_staleness, maglev_pr_refresh_metadata, maglev_pr_load_metadata, maglev_pr_state_query, maglev_pr_needs_inference, maglev_pr_decisions, maglev_bench_resolve_pr, maglev_bench_reset, maglev_pr_review_draft_save, maglev_pr_review_draft_clear, maglev_pr_review_draft_list, maglev_pr_review_draft_load, maglev_pending_work_list, maglev_pending_work_load, maglev_pending_work_create, maglev_pending_work_update, maglev_pending_work_activity, maglev_pending_work_context. Snapshot: ${SNAPSHOT_FILE}`, "info");
 		},
 	});
 
@@ -151,7 +147,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("maglev-pr-review-draft", {
-		description: "Open a scrollable viewer for a current prospective PR review JSON draft. Usage: /maglev-pr-review-draft [PR number | path]",
+		description: "Open a pending review. Usage: /maglev-pr-review-draft [PR [owner/repo] | proposal-id]",
 		handler: async (args, ctx) => {
 			if (ctx.mode !== "tui") {
 				ctx.ui.notify("/maglev-pr-review-draft requires interactive TUI mode.", "error");
@@ -164,15 +160,15 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 			}
 			try {
 				let loaded: LoadedReviewJsonArtifact;
-				if (parsed.pr || parsed.path) {
-					loaded = await loadReviewJsonArtifact({ pr: parsed.pr, path: parsed.path }, { reviewJsonDir: REVIEW_JSON_DIR });
+				if (parsed.pr || parsed.proposalId) {
+					loaded = await loadReviewJsonArtifact(parsed, { pendingWorkFile: PENDING_WORK_FILE });
 				} else {
-					const artifacts = await listReviewJsonArtifacts({ limit: 30 }, { reviewJsonDir: REVIEW_JSON_DIR });
+					const artifacts = await listReviewJsonArtifacts({ limit: 30 }, { pendingWorkFile: PENDING_WORK_FILE });
 					if (!artifacts.length) {
-						ctx.ui.notify(`No review JSON drafts found in ${REVIEW_JSON_DIR}.`, "warning");
+						ctx.ui.notify(`No pending reviews found in ${PENDING_WORK_FILE}.`, "warning");
 						return;
 					}
-					const choices = artifacts.map((artifact) => `${formatReviewJsonArtifactLine(artifact)} • ${artifact.path}`);
+					const choices = artifacts.map((artifact) => formatReviewJsonArtifactLine(artifact));
 					const choice = await ctx.ui.select("Open review JSON draft", ["Cancel", ...choices]);
 					if (!choice || choice === "Cancel") {
 						ctx.ui.notify("Cancelled opening review JSON draft.", "info");
@@ -180,11 +176,11 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 					}
 					const artifact = artifacts[choices.indexOf(choice)];
 					if (!artifact) throw new Error("Selected review JSON draft was not found");
-					loaded = await loadReviewJsonArtifact({ path: artifact.path }, { reviewJsonDir: REVIEW_JSON_DIR });
+					loaded = await loadReviewJsonArtifact({ proposalId: artifact.proposalId }, { pendingWorkFile: PENDING_WORK_FILE });
 				}
 				const action = await showReviewJsonViewer(loaded, ctx);
 				if (action === "discuss") {
-					pi.sendUserMessage(`Please load and review the PR review JSON draft at ${loaded.path} so we can discuss the comments.`, { deliverAs: "followUp" });
+					pi.sendUserMessage(`Please load pending review proposal ${loaded.proposalId} for ${loaded.owner}/${loaded.repo}#${loaded.pr} so we can discuss the comments.`, { deliverAs: "followUp" });
 				} else {
 					ctx.ui.notify(`Closed review JSON draft for #${loaded.pr}.`, "info");
 				}
@@ -237,7 +233,6 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 				decisionsFile: DECISIONS_FILE,
 				benchStateDir: BENCH_STATE_DIR,
 				checkoutDir: BENCH_CHECKOUTS_DIR,
-				reviewJsonDir: REVIEW_JSON_DIR,
 				companionReposDir: COMPANION_REPOS_DIR,
 				obaWorkspace: process.env.OBA_WORKSPACE,
 			});
@@ -389,30 +384,27 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_pr_review_draft_save",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR Review Draft Save",
-		description: "Validate an already-decided GitHub PR review and write or overwrite the current prospective review JSON draft for the PR. Never submits to GitHub.",
+		description: "Validate settled review content and save the canonical pending review proposal. Never submits to GitHub.",
 		promptSnippet: "Write the current validated prospective PR review JSON draft for OneBusAway/maglev.",
 		promptGuidelines: [
-			"Use maglev_pr_review_draft_save when the maintainer asks to package already-decided PR review comments as JSON.",
+			"Use maglev_pr_review_draft_save automatically whenever settled actionable PR review findings emerge.",
 			"Do not invent review findings in this tool flow; run review analysis first, then pass the settled event, summary body, and inline comments to this tool.",
-			"This tool overwrites the current pr-<N>.json draft and validates inline comment locations against the current PR diff; it never submits a GitHub review.",
+			"This tool shares canonical pending-work storage and review-content validation with generic pending-work operations; it never submits a GitHub review or mutates analysis decisions.",
 		],
 		parameters: ReviewJsonParamsSchema,
 		async execute(_toolCallId, params, signal) {
-			const result = await writeReviewJson(params, {
+			const result = await withFileMutationQueue(PENDING_WORK_FILE, () => writeReviewJson(params, {
 				runJson: (cmd, args) => runJson(cmd, args, signal),
 				runText: (cmd, args) => runText(cmd, args, undefined, signal),
-				writeReviewJson: async (path, value) => {
-					await withFileMutationQueue(path, async () => atomicWriteJson(path, value));
-				},
-				reviewJsonDir: REVIEW_JSON_DIR,
-			});
+				pendingWorkFile: PENDING_WORK_FILE, lockOptions: { signal },
+			}));
 			const text = [
 				`Wrote prospective PR review JSON for #${result.pr} (${result.review.event}) against ${result.commit}.`,
-				`Output: ${result.outputPath}`,
+				`Proposal: ${result.proposalId} • Pending work: ${result.pendingWorkFile}`,
 				`${result.commentCount} inline comment${result.commentCount === 1 ? "" : "s"} validated.`,
 				JSON.stringify(result.review, null, 2),
 			].join("\n");
-			return toolResult(text, result);
+			return reviewResult(text, result);
 		},
 	});
 
@@ -420,20 +412,13 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_pr_review_draft_clear",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR Review Draft Clear",
-		description: "Delete the current prospective PR review JSON draft for a PR. Never submits to GitHub.",
-		promptSnippet: "Delete the current prospective PR review JSON draft for OneBusAway/maglev.",
+		description: "Discard the current pending review, preserving history and unrelated proposals. Never submits to GitHub.",
+		promptSnippet: "Discard the current pending review while retaining history.",
 		promptGuidelines: ["Use maglev_pr_review_draft_clear when the settled outcome is no prospective review comments for the PR."],
 		parameters: ReviewJsonClearParamsSchema,
-		async execute(_toolCallId, params) {
-			const result = await clearReviewJsonArtifact(params, {
-				reviewJsonDir: REVIEW_JSON_DIR,
-				unlink: async (path) => {
-					await withFileMutationQueue(path, async () => unlink(path));
-				},
-			});
-			const text = result.deleted
-				? `Deleted prospective PR review JSON draft for #${params.pr}: ${result.path}`
-				: `No prospective PR review JSON draft found for #${params.pr}: ${result.path}`;
+		async execute(_toolCallId, params, signal) {
+			const result = await withFileMutationQueue(PENDING_WORK_FILE, () => clearReviewJsonArtifact(params, { pendingWorkFile: PENDING_WORK_FILE, lockOptions: { signal } }));
+			const text = result.discarded ? `Discarded pending review ${result.proposalId}; history retained.` : "No current pending review matches the selection.";
 			return toolResult(text, result);
 		},
 	});
@@ -442,17 +427,17 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_pr_review_draft_list",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR Review Draft List",
-		description: `List current prospective PR review JSON drafts from the centralized ${DISPLAY_NAME} directory.`,
+		description: "List current pending reviews from canonical pending-work storage.",
 		promptSnippet: "List current prospective PR review JSON drafts.",
 		promptGuidelines: ["Use maglev_pr_review_draft_list to find current review JSON drafts before loading one for discussion."],
 		parameters: ReviewJsonListParamsSchema,
 		async execute(_toolCallId, params) {
-			const artifacts = await listReviewJsonArtifacts(params, { reviewJsonDir: REVIEW_JSON_DIR });
+			const artifacts = await listReviewJsonArtifacts(params, { pendingWorkFile: PENDING_WORK_FILE });
 			const lines = [
-				`Found ${artifacts.length} review JSON draft${artifacts.length === 1 ? "" : "s"} in ${REVIEW_JSON_DIR}.`,
-				...artifacts.map((artifact) => `${formatReviewJsonArtifactLine(artifact)}\n  ${artifact.path}`),
+				`Found ${artifacts.length} pending reviews in ${PENDING_WORK_FILE}.`,
+				...artifacts.map(formatReviewJsonArtifactLine),
 			];
-			return toolResult(lines.join("\n"), { reviewJsonDir: REVIEW_JSON_DIR, artifacts });
+			return reviewResult(lines.join("\n"), { pendingWorkFile: PENDING_WORK_FILE, artifacts });
 		},
 	});
 
@@ -468,8 +453,8 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		],
 		parameters: ReviewJsonLoadParamsSchema,
 		async execute(_toolCallId, params) {
-			const loaded = await loadReviewJsonArtifact(params, { reviewJsonDir: REVIEW_JSON_DIR });
-			return toolResult(loaded.markdown, { reviewJsonDir: REVIEW_JSON_DIR, ...loaded });
+			const loaded = await loadReviewJsonArtifact(params, { pendingWorkFile: PENDING_WORK_FILE });
+			return reviewResult(loaded.markdown, { ...loaded });
 		},
 	});
 

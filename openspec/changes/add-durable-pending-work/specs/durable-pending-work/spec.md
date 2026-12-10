@@ -164,6 +164,11 @@ Existing draft save/clear/list/load tool names and the viewer command SHALL oper
 - **THEN** listing, loading, and viewing that review reads the same canonical proposal
 - **AND** no export, file repair, or synchronization step is required
 
+#### Scenario: Unified kind-specific review validation
+- **WHEN** review content is created or changed through either interface
+- **THEN** the same kind-specific operation validates the GitHub head and every inline comment against a consistent diff and records the reviewed commit
+- **AND** changing only status, notes, or private context remains local and does not require a remote-completion check
+
 #### Scenario: Repository-specific selection
 - **WHEN** reviews are saved for the same PR number in different repositories
 - **THEN** explicit repository/PR selection distinguishes their canonical proposals

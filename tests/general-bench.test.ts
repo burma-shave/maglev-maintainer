@@ -153,7 +153,7 @@ test("registry round-trips definitions and rejects identity conflicts/corruption
 
 test("workspace context and API runtime retain stable paths after PR association", () => {
 	const paths = { maintainerRoot: "/sandbox", stateDir: "/sandbox/state", snapshotFile: "/sandbox/state/snapshot.json", decisionsFile: "/sandbox/state/decisions.json",
-		benchStateDir: "/sandbox/benches", checkoutDir: "/sandbox/checkouts", reviewJsonDir: "/sandbox/review-json", companionReposDir: "/sandbox/companion-repos" };
+		benchStateDir: "/sandbox/benches", checkoutDir: "/sandbox/checkouts", companionReposDir: "/sandbox/companion-repos" };
 	const definition = { ...target, pr: 45 };
 	const context = buildWorkspaceContext({ cwd: `/sandbox/checkouts/${target.id}/src`, benchDefinitions: [definition] }, paths);
 	assert.equal(context.benches.currentPr, 45);

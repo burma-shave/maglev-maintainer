@@ -71,18 +71,22 @@ export const ReviewJsonParamsSchema = Type.Object({
 });
 
 export const ReviewJsonClearParamsSchema = Type.Object({
-	pr: PrNumberSchema,
-});
+	pr: Type.Optional(PrNumberSchema),
+	repo: Type.Optional(Type.String()),
+	proposalId: Type.Optional(Type.String({ minLength: 1 })),
+}, { additionalProperties: false });
 
 export const ReviewJsonListParamsSchema = Type.Object({
 	pr: Type.Optional(PrNumberSchema),
+	repo: Type.Optional(Type.String()),
 	limit: Type.Optional(Type.Number({ minimum: 1, maximum: 100, description: "Maximum drafts to return. Defaults to 50." })),
 });
 
 export const ReviewJsonLoadParamsSchema = Type.Object({
-	path: Type.Optional(Type.String({ description: "Review JSON artifact path. Relative paths resolve under the centralized review JSON directory." })),
+	proposalId: Type.Optional(Type.String({ minLength: 1 })),
 	pr: Type.Optional(PrNumberSchema),
-});
+	repo: Type.Optional(Type.String()),
+}, { additionalProperties: false });
 
 export const DecisionInputSchema = Type.Object({
 	mode: Type.Optional(Type.Union([Type.Literal("recommendation"), Type.Literal("record-only")], { description: "Default recommendation updates the queue. Record-only merges observations under the lock without changing an existing recommendation or its evaluated basis." })),

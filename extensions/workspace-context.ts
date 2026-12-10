@@ -18,7 +18,6 @@ export interface WorkspaceContextPaths {
 	decisionsFile: string;
 	benchStateDir: string;
 	checkoutDir: string;
-	reviewJsonDir: string;
 	companionReposDir: string;
 	obaWorkspace?: string;
 }
@@ -68,6 +67,7 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, paths: Works
 			stateDir: paths.stateDir,
 			snapshotFile: paths.snapshotFile,
 			decisionsFile: paths.decisionsFile,
+			pendingWorkFile: join(paths.stateDir, "pending-work.json"),
 		},
 		benches: {
 			checkoutDir: paths.checkoutDir,
@@ -87,7 +87,8 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, paths: Works
 		},
 		artifacts: {
 			generatedScriptsDir: join(paths.maintainerRoot, "scripts"),
-			reviewJsonDir: paths.reviewJsonDir,
+			pendingContextDir: join(paths.maintainerRoot, "pending-work", "context"),
+			reviewDraftStorage: "canonical pending-work proposals; select by repository/PR or proposalId",
 			targetReportsDir: targetBenchStateDir ? join(targetBenchStateDir, "reports") : undefined,
 		},
 		maglevCheckout: {
@@ -126,6 +127,12 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, paths: Works
 			reviewDraftListTool: "maglev_pr_review_draft_list",
 			reviewDraftLoadTool: "maglev_pr_review_draft_load",
 			decisionsTool: "maglev_pr_decisions",
+			pendingWorkListTool: "maglev_pending_work_list",
+			pendingWorkLoadTool: "maglev_pending_work_load",
+			pendingWorkCreateTool: "maglev_pending_work_create",
+			pendingWorkUpdateTool: "maglev_pending_work_update",
+			pendingWorkActivityTool: "maglev_pending_work_activity",
+			pendingWorkContextTool: "maglev_pending_work_context",
 		},
 		conventions: {
 			prBenchNamePattern: "pr-<PR>",
@@ -148,7 +155,9 @@ export function formatWorkspaceContext(context: ReturnType<typeof buildWorkspace
 		context.artifacts.targetReportsDir ? `Target reports: ${context.artifacts.targetReportsDir}` : undefined,
 		`Snapshot: ${context.state.snapshotFile}`,
 		`Decisions: ${context.state.decisionsFile}`,
-		`Review JSON dir: ${context.artifacts.reviewJsonDir}`,
+		`Pending work: ${context.state.pendingWorkFile}`,
+		`Pending context: ${context.artifacts.pendingContextDir}`,
+		`Review drafts: ${context.artifacts.reviewDraftStorage}`,
 		`Generated scripts dir: ${context.artifacts.generatedScriptsDir}`,
 		`Maglev source checkout: ${context.maglevCheckout.path}`,
 		`Companion repos dir: ${context.companionRepos.companionReposDir}`,

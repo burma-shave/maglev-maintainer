@@ -109,6 +109,56 @@ same-scope code reviews are reused regardless of findings; reruns need a concret
 scope/validation reason or explicit override. This pre-launch skill guardrail does
 not add a post-review SHA gate or a raw-tool deterministic refusal.
 
+### Pending work
+
+`state/pending-work.json` is a separate versioned JSON document for proposed
+GitHub changes, short shared activity notes, retained earlier content, and dated
+update notes. `pending-work-schema.ts` validates all records without dropping
+unsupported data. It supports issue/PR comments, PR reviews, new issues, review
+thread operations, PR descriptions, and labels with explicit repositories/targets.
+Publishable payloads stay separate from private rationale and source/evidence links.
+Optional content fingerprints are context, not execution identities or proof.
+
+`pending-work-store.ts` holds the separate pending-work lock over validated
+read-modify-write and atomic replacement. Stable proposal IDs survive updates;
+full-proposal local edit tokens reject stale edits, including private-context
+changes. Manual editors do not honor the lock; the raw pre-rename comparison
+cannot exclude an editor racing the final check. These are local storage
+safeguards, not remote completion rules. Updates retain earlier content and notes;
+explicit agent/user judgment selects pending/completed/discarded. Clear user
+confirmation needs no structured result or mandatory remote check. Partial work
+and uncertainty remain pending with explanations, without automatic retries.
+
+`pending-work.ts` implements compact filtered listings, selected multi-proposal
+loading with linked activities, and activity updates. A no-change outcome needs
+only an activity note, not a placeholder proposal. For example, bulk issue triage
+can share context for comments on issues 7/9, labels on 7, and no change on 8.
+The agent loads related proposals together and reviews them in one conversation,
+without individual-file review. A PR review and follow-up issue share evidence
+but remain separately selectable; later activities refine existing intent rather
+than duplicate it. Activity links do not define execution boundaries.
+
+`pending-work-context.ts` creates discoverable unique contribution directories at
+`pending-work/context/<contribution-id>/`, outside Benches. Parents review child
+notes and accept canonical updates one at a time. Cleanup is explicit, plans by
+default, refuses references in current/historical content, and requires parent
+confirmation that useful material is incorporated and no unresolved or uniquely
+useful evidence remains. Child writers must be coordinated; age and Bench removal
+never imply safe deletion. See [pending-work format and limits](pending-work.md).
+
+PR decision schemas, buckets (`review`, `chase`, `pinned`, `watch`), and analysis
+history remain unchanged. No issue decisions are added; proposals never belong
+in decision observation strings. Saving, viewing, keeping, or selecting proposals
+neither authorizes publication nor requests a script nor completes work. No
+GitHub-write executor, execution grouping, result importer, or new UI is added.
+**Current boundary:** review-draft tools/viewer directly use canonical pending-work
+reviews. Common operations own persistence; kind-specific operations own content
+checks. Both interfaces validate review content against a consistent GitHub head
+and diff; status/notes/private-context-only changes remain local. Offline
+review-content saves are not implemented. Select by repository/PR or proposalId,
+not file paths. No second store, per-PR files, compatibility exports, synchronization,
+or legacy discovery/import/migration/adoption; existing files remain untouched.
+
 ### Evaluated evidence versus storage time
 
 Evaluation attribution is independent of persistence timestamps. Decision basis
@@ -173,6 +223,12 @@ GitHub/state/context tools:
 - `maglev_pr_load_metadata`: read selected PR metadata from the snapshot and return it to inference.
 - `maglev_pr_state_query`: read snapshot + decisions + local PR Bench state and return selected joined rows as JSON text. Use when exact fields need to enter model context; assistants should not craft ad-hoc Python/JQ scripts to inspect state files.
 - `maglev_pr_needs_inference`: read snapshot + decisions and return PRs with missing/stale decisions. No live GitHub calls.
+- `maglev_pending_work_list`: compact repository/target/activity/kind/status-filtered summaries with pagination; pending by default.
+- `maglev_pending_work_load`: load selected proposals/activities together, including earlier content, notes, sources, and local edit tokens.
+- `maglev_pending_work_create`: create a structured local proposal with a stable ID.
+- `maglev_pending_work_update`: explicitly revise, complete, or discard using a local edit token and dated explanation; retain earlier content.
+- `maglev_pending_work_activity`: create or append shared context/notes, including no-change outcomes without proposals.
+- `maglev_pending_work_context`: create/discover durable child contributions or plan explicit reference-aware cleanup; apply only on an explicit housekeeping request.
 - `maglev_pr_decisions`: list/get/upsert/delete decisions with validation and atomic writes. Upsert/delete hold an adjacent filesystem lock over the complete read-modify-write, shared across processes. Acquisition is bounded; orphaned locks require manual recovery, never age-based stealing. See [decision mutation locking](decision-mutation-locking.md).
 - `maglev_checkout`: resolve or explicitly clone target Maglev source independently of a Bench; existing work is preserved.
 - `maglev_pr_review_draft_save`, `maglev_pr_review_draft_clear`, `maglev_pr_review_draft_list`, `maglev_pr_review_draft_load`: create/replace, clear, locate, and read centralized prospective drafts. The writer validates inline locations against the live PR diff, not finding correctness; no submission is performed.
@@ -285,6 +341,7 @@ no log relocation or canonical state migration is introduced.
 
 Skills orchestrate policy and inference using deterministic tools:
 
+- `maglev-pending-work` finds related proposals across activities, loads selected content together for conversational review, preserves contradictions/sources, and records explicit supported updates without requiring user-supplied IDs, fingerprints, or result files. Child evidence is durable; parents own acceptance. It never publishes or changes PR decisions/history. Dedicated review-draft tools are convenience wrappers over the same canonical proposals and kind-specific content validation; no duplicate review copy is needed.
 - Triage keeps the parent on compact discovery/decision results, delegates one PR per fresh-context analyst, and lets that child load its assigned PR facts. The parent owns ordering, acceptance, and serialized decision persistence. Focused parent inspection of a deliberately selected PR remains supported.
 - The single `maglev-bench` skill owns branch and PR lifecycle, not review policy; it does not call legacy helper scripts. PR numbers are entry points for start and read-only resolution; subsequent lifecycle operations use stable IDs.
 - `maglev-pr-analysis-record` records outcomes from any PR analysis, including external code reviews. A completed clean review is potential merge-readiness evidence, not approval; preserve explicit holds. `maglev-pr-review-draft` accepts settled findings from any source, writes via dedicated tools, and never submits to GitHub. Draft clearing never erases durable analysis history. Neither workflow starts automatically with a Bench.

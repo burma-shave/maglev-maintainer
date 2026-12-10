@@ -120,6 +120,40 @@ Example:
 }
 ```
 
+### Pending work: `state/pending-work.json`
+
+- Use `maglev-pending-work` and local `maglev_pending_work_*` tools for proposed
+  GitHub changes and shared activity notes. One validated JSON document retains
+  earlier content and dated explanations; do not mutate it with ad-hoc scripts.
+- Workspace context exposes `state.pendingWorkFile`, `artifacts.pendingContextDir`,
+  and `pendingWork*Tool` capabilities. Large evidence and unaccepted child notes
+  live in unique `pending-work/context/<contribution-id>/` directories, not Benches.
+- List existing work across activities before creating proposals; load selected
+  proposals together and discuss them in one conversation, without individual-file
+  review. Refine related intent, explain contradictions, and preserve sources.
+  Example: bulk triage comments/labels share context; "issue 8 needs no change"
+  is an activity note with no proposed change. PR comments and follow-up issues
+  share evidence but remain separately selectable.
+- Parents review and accept child contributions one at a time. Cleanup is explicit
+  and reference-aware; preserve historical links, unresolved and uniquely useful
+  evidence. Bench closure or age alone never authorizes deletion.
+- Local edit tokens, locks, and atomic replacement protect local persistence;
+  optional content fingerprints are not remote proof or completion gates.
+  Infer clear conversational updates without demanding IDs/revisions/results.
+  Record clear user confirmation with a dated note; keep partial/uncertain work
+  pending and retain earlier content. Ask only when remaining ambiguity matters.
+- Saving, keeping, viewing, or selecting work neither authorizes publication nor
+  requests a handoff nor completes it. No GitHub-write executor or result importer.
+- PR decision schemas, buckets (`review | chase | pinned | watch`), and analysis
+  history remain unchanged. Do not add issue decisions or store proposals in
+  decision observation strings; required PR analysis records still use decisions.
+- Review-draft tools wrap canonical pending-work reviews. Both interfaces use the
+  same kind-specific head/diff validation for review-content saves; status/notes
+  stay local. Select by repository/PR or proposalId, never draft-file paths.
+  No per-PR JSON exports, synchronization, or legacy import/migration/adoption.
+  Offline review-content saves are not implemented; report the read-access blocker.
+  See `docs/pending-work.md` for format, local concurrency, and manual-edit limits.
+
 ## Workflow responsibilities
 
 ### Triage
@@ -168,11 +202,13 @@ Review execution and draft creation are never invoked by Bench start/recovery.
 Whenever settled actionable PR review findings emerge in any context (external review, API/spec,
 manual investigation, or maintainer discussion), invoke `maglev-pr-review-draft`
 and save them automatically. No separate draft request or review-only mode exists.
-A review handoff must include the saved draft path/event or a concrete save blocker.
+A review handoff must include the saved proposal identity, pending-work path/event,
+or a concrete save blocker.
 No findings alone is not approval; failed/incomplete reviews must not clear drafts.
 
-Prospective review JSON must be written through `maglev_pr_review_draft_save`, and
-cleared through its dedicated tool. Keep summary/comments PR-facing; report local
+Prefer `maglev_pr_review_draft_save` and its clear tool for settled findings.
+Generic pending-work tools share their canonical proposals and kind-specific
+validation; never manually mutate canonical JSON or create duplicate reviews. Keep summary/comments PR-facing; report local
 housekeeping separately. External reviewer execution and publication behavior
 are owned by that provider; resource discovery does not guarantee adherence to
 the maintainer history/draft policies.

@@ -29,11 +29,12 @@ test("README inventories all packaged skills, extension modules, tools, and comm
 		}
 	}
 	for (const action of ["start", "stop", "status"]) assert.ok(doc.includes(`\`maglev_api_runtime_${action}\``));
+	for (const action of ["list", "load", "create", "update", "activity", "context"]) assert.ok(doc.includes(`\`maglev_pending_work_${action}\``));
 });
 
 async function registeredToolNames() {
 	const names = new Set<string>();
-	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts", "extensions/api-runtime-tools.ts"]) {
+	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts", "extensions/api-runtime-tools.ts", "extensions/pending-work-tools.ts"]) {
 		const source = await read(path);
 		for (const block of source.split("pi.registerTool({").slice(1)) {
 			assert.match(block, /namespace: MAGLEV_TOOL_NAMESPACE/, `missing namespace in ${path}`);
@@ -41,6 +42,14 @@ async function registeredToolNames() {
 		for (const match of source.matchAll(/name: "(maglev_[^"]+)"/g)) {
 			assert.ok(!names.has(match[1]), `duplicate tool ${match[1]}`);
 			names.add(match[1]);
+		}
+		if (path.endsWith("pending-work-tools.ts")) {
+			assert.ok(source.includes("name: `maglev_pending_work_${action}`"));
+			for (const match of source.matchAll(/register\("([a-z]+)"/g)) {
+				const name = `maglev_pending_work_${match[1]}`;
+				assert.ok(!names.has(name), `duplicate tool ${name}`);
+				names.add(name);
+			}
 		}
 		if (path.endsWith("api-runtime-tools.ts")) {
 			assert.ok(source.includes("name: `maglev_api_runtime_${action}`"));

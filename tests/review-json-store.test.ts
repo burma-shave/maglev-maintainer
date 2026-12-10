@@ -1,100 +1,43 @@
+import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import test from "node:test";
-import { clearReviewJsonArtifact, formatReviewJsonMarkdown, listReviewJsonArtifacts, loadReviewJsonArtifact, resolveReviewJsonArtifactPath, resolveReviewJsonDraftPathForPr } from "../extensions/review-json-store.ts";
-import type { ReviewJsonFile } from "../extensions/review-json.ts";
+import { clearReviewJsonArtifact, listReviewJsonArtifacts, loadReviewJsonArtifact, parseReviewJsonCommandArgs } from "../extensions/review-json-store.ts";
+import { writeReviewJson } from "../extensions/review-json.ts";
+import { createProposal, updateProposal } from "../extensions/pending-work-operations.ts";
+import { loadPendingWork } from "../extensions/pending-work-store.ts";
+const remote = { runJson: async () => ({ number: 7, headRefOid: "a".repeat(40) }), runText: async () => "" };
+const offline = { runJson: async () => { throw Error("offline"); }, runText: async () => { throw Error("offline"); } };
 
-async function withTempDir(fn: (dir: string) => Promise<void>) {
-	const dir = await mkdtemp(join(tmpdir(), "review-json-store-"));
-	try {
-		await fn(dir);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-}
-
-const review = (pr: number, event = "REQUEST_CHANGES"): ReviewJsonFile => ({
-	owner: "OneBusAway",
-	repo: "maglev",
-	pr,
-	commit: `commit-${pr}`,
-	event: event as ReviewJsonFile["event"],
-	body: `Review body ${pr}`,
-	comments: [{ path: "file.go", line: pr, side: "RIGHT", body: `Comment ${pr}` }],
+test("draft and generic operations share one proposal/history with no file export or decision mutation", async t => {
+	const root = await mkdtemp(join(tmpdir(), "review-adapter-")); t.after(() => rm(root, { recursive: true, force: true }));
+	const pendingWorkFile = join(root, "pending-work.json"), deps = { pendingWorkFile, ...remote } as any;
+	const first = await writeReviewJson({ pr: 7, event: "COMMENT", body: "Finding" }, deps);
+	assert.equal("outputPath" in first, false);
+	const loaded = await loadReviewJsonArtifact({ pr: 7 }, deps);
+	assert.equal(loaded.proposalId, first.proposalId);
+	assert.match(loaded.markdown, /Finding/);
+	assert.match(loaded.markdown, /Commit: a{40}/);
+	const { id, history, ...input } = loaded.proposal;
+	const second = await createProposal(pendingWorkFile, { ...input, payload: { ...input.payload, body: "Refined" } }, remote as any);
+	assert.equal(second.proposal.id, id);
+	const updated = await updateProposal(pendingWorkFile, id, second.editToken, { changes: { payload: { ...second.proposal.payload, body: "Generic update" } }, note: { at: "2026-12-10T10:00:00Z", source: "agent", text: "Updated content" } }, remote as any);
+	assert.equal((await loadReviewJsonArtifact({ proposalId: id }, deps)).review.body, "Generic update");
+	assert.equal((await listReviewJsonArtifacts({}, deps)).length, 1);
+	await updateProposal(pendingWorkFile, id, updated.editToken, { changes: { disposition: "completed" }, note: { at: "2026-12-10T10:00:00Z", source: "user", text: "User confirmed posted" } }, offline);
+	assert.equal((await listReviewJsonArtifacts({}, deps)).length, 0);
+	await writeReviewJson({ pr: 7, event: "COMMENT", body: "Next review" }, deps);
+	await clearReviewJsonArtifact({ pr: 7 }, deps);
+	assert.equal((await listReviewJsonArtifacts({}, deps)).length, 0);
+	assert.equal((await loadPendingWork(pendingWorkFile)).proposals.length, 2);
+	assert.deepEqual(await readdir(root), ["pending-work.json"]);
 });
 
-test("listReviewJsonArtifacts lists valid review JSON drafts sorted newest first", async () => {
-	await withTempDir(async (dir) => {
-		await writeFile(join(dir, "pr-1.json"), JSON.stringify(review(1)), "utf8");
-		await new Promise((resolve) => setTimeout(resolve, 5));
-		await writeFile(join(dir, "pr-2.json"), JSON.stringify(review(2, "COMMENT")), "utf8");
-		await writeFile(join(dir, "pr-2-20260102-030405.json"), JSON.stringify(review(2, "REQUEST_CHANGES")), "utf8");
-		await writeFile(join(dir, "bad.json"), "not json", "utf8");
-		await writeFile(join(dir, "note.txt"), "ignored", "utf8");
-
-		const artifacts = await listReviewJsonArtifacts({}, { reviewJsonDir: dir });
-		assert.deepEqual(artifacts.map((artifact) => artifact.pr), [2, 1]);
-		assert.equal(artifacts[0]?.event, "COMMENT");
-		assert.equal(artifacts[0]?.commentCount, 1);
-
-		const filtered = await listReviewJsonArtifacts({ pr: 1 }, { reviewJsonDir: dir });
-		assert.deepEqual(filtered.map((artifact) => artifact.pr), [1]);
-	});
-});
-
-test("loadReviewJsonArtifact loads by canonical PR path or explicit path and formats markdown", async () => {
-	await withTempDir(async (dir) => {
-		const canonical = join(dir, "pr-7.json");
-		const custom = join(dir, "custom.json");
-		await writeFile(canonical, JSON.stringify(review(7, "REQUEST_CHANGES")), "utf8");
-		await writeFile(custom, JSON.stringify(review(8, "COMMENT")), "utf8");
-
-		const loadedByPr = await loadReviewJsonArtifact({ pr: 7 }, { reviewJsonDir: dir });
-		assert.equal(loadedByPr.path, canonical);
-		assert.match(loadedByPr.markdown, /PR review draft for OneBusAway\/maglev#7/);
-		assert.match(loadedByPr.markdown, /file.go:7 RIGHT/);
-
-		const loadedByRelativePath = await loadReviewJsonArtifact({ path: "custom.json" }, { reviewJsonDir: dir });
-		assert.equal(loadedByRelativePath.path, custom);
-		assert.equal(loadedByRelativePath.event, "COMMENT");
-	});
-});
-
-test("resolveReviewJsonArtifactPath resolves relative paths under the centralized directory", () => {
-	assert.equal(resolveReviewJsonArtifactPath("custom.json", "/agent/review-json"), "/agent/review-json/custom.json");
-	assert.equal(resolveReviewJsonArtifactPath("/tmp/custom.json", "/agent/review-json"), "/tmp/custom.json");
-	assert.equal(resolveReviewJsonDraftPathForPr(12, "/agent/review-json"), "/agent/review-json/pr-12.json");
-});
-
-test("clearReviewJsonArtifact deletes the canonical PR draft", async () => {
-	await withTempDir(async (dir) => {
-		const path = join(dir, "pr-11.json");
-		await writeFile(path, JSON.stringify(review(11)), "utf8");
-
-		const deleted = await clearReviewJsonArtifact({ pr: 11 }, { reviewJsonDir: dir });
-		assert.deepEqual(deleted, { path, deleted: true });
-		await assert.rejects(() => stat(path), /ENOENT/);
-
-		const missing = await clearReviewJsonArtifact({ pr: 11 }, { reviewJsonDir: dir });
-		assert.deepEqual(missing, { path, deleted: false });
-	});
-});
-
-test("formatReviewJsonMarkdown handles verdict-only reviews", () => {
-	const verdictOnly: ReviewJsonFile = { owner: "OneBusAway", repo: "maglev", pr: 9, commit: "abc", event: "APPROVE", body: "Looks good" };
-	const markdown = formatReviewJsonMarkdown({
-		path: "/agent/review-json/pr-9.json",
-		fileName: "pr-9.json",
-		mtimeMs: 1,
-		owner: "OneBusAway",
-		repo: "maglev",
-		pr: 9,
-		commit: "abc",
-		event: "APPROVE",
-		body: "Looks good",
-		commentCount: 0,
-	}, verdictOnly);
-	assert.match(markdown, /No inline comments\./);
+test("viewer accepts PR/repository or proposal identity and rejects file paths", () => {
+	assert.deepEqual(parseReviewJsonCommandArgs(""), {});
+	assert.deepEqual(parseReviewJsonCommandArgs("#7"), { pr: 7 });
+	assert.deepEqual(parseReviewJsonCommandArgs("7 other/repo"), { pr: 7, repo: "other/repo" });
+	assert.deepEqual(parseReviewJsonCommandArgs("proposal-abc"), { proposalId: "proposal-abc" });
+	for (const arg of ["/tmp/review.json", "pr-7.json", "0", "7 other/repo extra"]) assert.ok(parseReviewJsonCommandArgs(arg).error);
 });

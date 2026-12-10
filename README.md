@@ -100,11 +100,18 @@ metadata tool names are unchanged.
   - `maglev_pr_state_query`
   - `maglev_pr_needs_inference`
   - `maglev_pr_decisions`
+  - `maglev_pending_work_list` (compact filtered summaries; pending by default)
+  - `maglev_pending_work_load` (selected proposals/activities together, including history and local edit tokens)
+  - `maglev_pending_work_create` (save a structured local proposal)
+  - `maglev_pending_work_update` (revise, complete, or discard with a dated explanation)
+  - `maglev_pending_work_activity` (shared context and no-change notes without proposals)
+  - `maglev_pending_work_context` (unique child contribution directories, discovery, and explicit reference-aware cleanup)
   - `maglev_pr_review_draft_save` (writes/overwrites the current validated prospective PR review JSON draft; never submits)
   - `maglev_pr_review_draft_clear` (deletes the current prospective PR review JSON draft)
   - `maglev_pr_review_draft_list` (lists current prospective PR review JSON drafts)
   - `maglev_pr_review_draft_load` (loads a current draft into model context for discussion)
 - Skills:
+  - `maglev-pending-work` (conversational review and refinement of related proposals across activities; never publishes)
   - `maglev-artifacts` (placement and organization of working artifacts; dedicated tools retain ownership of canonical state)
   - `maglev-handoff-script` (executable scripts for operations performed outside sandboxed Pi)
   - `maglev-bug-triage` (issue numbers/URLs or free-text reports; conversation-only verdict, severity, and fix effort)
@@ -137,7 +144,7 @@ under the configured maintainer root.
 
 Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text so callers should not craft ad-hoc Python/JQ scripts to read state files.
 
-Prospective PR review JSON supports local creation, replacement, deletion, listing, and read-only viewing: `maglev_pr_review_draft_save` writes or overwrites the current validated JSON draft at `/var/lib/maglev-maintainer/review-json/pr-<N>.json`, `maglev_pr_review_draft_clear` deletes that draft when there should be no prospective review, `maglev_pr_review_draft_list` finds current drafts, and `maglev_pr_review_draft_load` loads one into model context as readable Markdown plus structured JSON details. `/maglev-pr-review-draft [PR number | path]` opens a scrollable TUI viewer for the current draft for a PR or an exact artifact path; press `d` in the viewer to ask the agent to load that draft for discussion.
+Prospective reviews are canonical `pr-review` proposals in `state/pending-work.json`. `maglev_pr_review_draft_save` creates or updates the current pending review with retained history; `maglev_pr_review_draft_clear` discards it without deleting history; `maglev_pr_review_draft_list` and `maglev_pr_review_draft_load` read the same proposals as generic pending-work tools. Save returns `proposalId` and `pendingWorkFile`, not `outputPath`. Load/clear select by repository/PR or `proposalId`; list accepts repository/PR filters (repository defaults to OneBusAway/maglev). `/maglev-pr-review-draft [PR [owner/repo] | proposal-id]` opens the read-only viewer; press `d` to discuss it. Draft-file path inputs and per-PR file exports are retired.
 
 PR Bench start policy separates review readiness from checkout safety: draft status, failing checks, pinned decisions, stale/missing triage inference, merge conflicts, and missing stack-parent Benches are informational and never require extra acknowledgement to open a review Bench. Stale/incomplete snapshot data and existing Bench HEAD mismatches still require explicit acknowledgement; path/identity refusals and destructive reset/close safeguards remain unchanged. Merge-readiness flags are not needed to open a Bench.
 
@@ -161,6 +168,52 @@ Dry runs write no files. Review execution is separate from lifecycle.
 
 Use `/maglev-maintainer-status` to check root writability, snapshot availability/count, decision file status, active PR Bench count, `gh auth status`, and `tmux` availability.
 
+## Durable pending work
+
+Save proposed GitHub changes in one canonical `state/pending-work.json`, separate
+from PR decisions. Supporting evidence and unaccepted child contributions live
+in `pending-work/context/<contribution-id>/`, independently of Bench lifetime.
+Workspace context exposes `state.pendingWorkFile`, `artifacts.pendingContextDir`,
+and the `pendingWork*Tool` capability names. No startup migration or directory
+creation occurs. See [format, safety, and cleanup](docs/pending-work.md).
+
+Use `maglev-pending-work` to find existing work across activities before creating
+another proposal. List compact summaries by repository, target, activity, kind,
+or disposition; then load selected proposals together and discuss proposed text,
+reasons, disagreements, and uncertain outcomes in one conversation. Users need
+not inspect individual files or provide IDs/revisions. For example, review bulk
+issue-triage comments and labels together; record "issue 8 needs no change" as
+an activity note with no proposed change. A PR investigation's review, comment,
+and follow-up issue can share sources while remaining separately selectable.
+Later-session evidence can refine the same proposal without losing earlier text.
+
+Local mutations use full-transaction locking, stale-edit tokens, and atomic JSON
+replacement. Content fingerprints are optional context, not completion gates or
+publication evidence. Updates retain earlier content and dated notes. Clear user
+confirmation can establish completion without output; partial work stays pending,
+and genuinely uncertain publication remains visible. Saving, keeping, viewing,
+or selecting work never authorizes publication, requests a script, or completes
+it. Scripts are prepared only on a separate request; no executor or result
+importer is registered. Cleanup requires an explicit request and refuses current
+or historical references, unresolved evidence, or uniquely useful material.
+
+PR decision schemas, buckets (`review`, `chase`, `pinned`, `watch`), and analysis
+history are unchanged. Do not introduce issue decisions or store proposals in
+decision observation strings. Continue using `maglev-pr-analysis-record` for
+analysis and the dedicated draft tools for settled actionable PR findings.
+**Current implementation boundary:** common operations provide persistence and
+kind-specific operations provide content checks. Review-content saves through
+both interfaces validate the live GitHub head and every inline diff location;
+status/notes/private-context-only updates remain local. Offline review-content
+saves are not implemented. There is one store, not synchronization or a second
+review copy. Existing legacy drafts are not discovered, imported, migrated,
+adopted, or removed. No per-PR JSON files or compatibility exports are produced.
+
+Readable handoffs default to standalone Bash with visible high-level `gh` writes,
+optional ordinary output capture, and no automatic completion. See
+[handoff examples and validation limits](docs/handoff-examples.md) for action-specific
+checks, unsupported-operation alternatives, and cross-user execution guidance.
+
 ## Review and draft skills
 
 Code-review execution comes from separately loaded review extensions and skills,
@@ -180,7 +233,7 @@ Whenever settled actionable PR findings emerge in any context, use
 `maglev-pr-review-draft` automatically to save prospective review JSON, whether
 they came from an external reviewer, API/spec review, manual investigation, or
 the maintainer. No separate draft request or review-only mode exists. Report the
-draft path/event or a concrete save blocker. Draft handling neither starts a
+proposal identity, pending-work path/event or a concrete save blocker. Draft handling neither starts a
 Bench nor submits a GitHub review. No findings alone is not approval.
 
 Every PR analysis also follows `maglev-pr-analysis-record`: append a self-contained
@@ -396,7 +449,7 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/identity.ts` — manifest-derived package identity, display name, command names, and root configuration.
 - `extensions/tool-namespace.ts` — stable `maglev` tool grouping metadata, independent of package branding.
 - `extensions/constants.ts` — repo names, schema versions, bucket constants, snapshot staleness threshold, and login sets.
-- `extensions/paths.ts` — the shared maintainer root path plus all root-relative state, checkout, bench, and review JSON paths.
+- `extensions/paths.ts` — the shared maintainer root path plus all root-relative state, checkout, bench, and pending-work paths.
 - `extensions/types.ts` — shared GitHub snapshot, decision, and PR Bench types.
 - `extensions/schemas.ts` — TypeBox schemas for Pi tool parameters.
 - `extensions/utils.ts` — generic helpers for timestamps, subprocesses, atomic JSON writes, and Pi tool result formatting.
@@ -406,8 +459,16 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/triage-tool-results.ts` — model-visible selected metadata and compact decision/discovery outputs.
 - `extensions/queue-core.ts` — read-only queue grouping/formatting for `/maglev-prs` from snapshot, decisions, and PR Bench state.
 - `extensions/state-query.ts` — joined JSON state query for selected PRs so exact fields can enter model context without ad-hoc scripts.
-- `extensions/review-json.ts` — prospective PR review JSON assembly and diff-line validation with injectable GitHub/file operations.
-- `extensions/review-json-store.ts` — centralized current review JSON draft listing, loading, clearing, and Markdown formatting.
+- `extensions/review-json.ts` — convenience review-draft save wrapper over canonical proposals.
+- `extensions/review-json-store.ts` — draft listing/loading/clearing, proposal selection, and Markdown formatting.
+- `extensions/review-validation.ts` — shared head/diff validation and Git quoted/renamed path decoding.
+- `extensions/pending-review-store.ts` — canonical repository-specific review selection/save/discard with retained history.
+- `extensions/pending-work-operations.ts` — shared kind-specific content operations for generic pending-work tools.
+- `extensions/pending-work-schema.ts` — strict versioned JSON validation, optional content fingerprints, retained content, and dated notes.
+- `extensions/pending-work-store.ts` — locked atomic persistence, stable proposal IDs, stale local edits, and explicit status/content updates.
+- `extensions/pending-work.ts` — compact filtered summaries, selected loading, and shared activity notes.
+- `extensions/pending-work-context.ts` — durable unique child contribution directories and explicit reference-aware cleanup.
+- `extensions/pending-work-tools.ts` — namespaced local tool schemas/registration over shared pending-work domain functions.
 - `extensions/decisions.ts` — decision normalization and ordinary decision store operations.
 - `extensions/decision-lock.ts` — cross-process locking for complete decision mutations; bounded wait and manual orphan recovery.
 - `extensions/status.ts` — maintainer-root/state availability and command readiness checks.
@@ -443,6 +504,10 @@ All maintainer-owned state is rooted at `/var/lib/maglev-maintainer` by default.
     github-snapshot.json
     decisions.json
     decisions.json.lock/ (temporary exclusive mutation lock)
+    pending-work.json (canonical proposed changes, activities, retained content and notes)
+    pending-work.json.lock/ (separate temporary mutation lock)
+  pending-work/
+    context/<contribution-id>/ (durable child notes and supporting evidence)
   benches/
     pr-N/ (manifest, caller context files, review logs and reports)
     branch-<slug>-<hash>/ (same artifacts; optional PR association)
@@ -452,8 +517,6 @@ All maintainer-owned state is rooted at `/var/lib/maglev-maintainer` by default.
     branch-<slug>-<hash>/
   scripts/
     <operation>-<subject>.sh (generated privileged handoffs, mode 0755)
-  review-json/
-    pr-N.json
   runtimes/
     <runtime-id>/runtime.json, compose.json, config.json, runtime.log
     source/oba-<version>/
