@@ -2,29 +2,36 @@
 
 ## Context
 
-See proposal.md for motivation. Today `review-json.ts` prepares prospective PR reviews and `review-json-store.ts` lists, loads, clears, and renders them. Existing handoff guidance already supports generating privileged scripts for a human to run. Keep those responsibilities separate: the pending-work store remembers intent; conversational review selects work; a generated artifact expresses the agreed publication steps.
+See proposal.md for the motivation. Today `review-json.ts` prepares PR review drafts, and `review-json-store.ts` lists, loads, clears, and displays them. The handoff skill already helps prepare scripts for a human to run with GitHub write access.
 
-This revision replaces the earlier companion-executor design. Human verification of readable scripts, not approval metadata or an execution framework, is the execution boundary. Existing reviewer-independent draft and analysis-history policies continue to apply.
+Keep three jobs separate:
+- The pending-work store remembers proposed changes.
+- The agent helps the user review those changes and keep them up to date.
+- A script requested by the user shows the actual GitHub writes for a human to inspect and run.
+
+The agent, not a tracking system, works out how script output, user updates, and GitHub changes affect pending work. Existing rules for independent reviews and PR analysis history still apply.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Make pending intent discoverable and reviewable together without opening individual files.
-- Preserve detailed proposed content and evidence independently of Bench lifetime.
-- Keep deterministic local mutations separate from semantic reconciliation and human execution.
-- Identify the exact proposal revision represented by a generated script and its reported outcomes.
+- Let the agent review related pending work with the user without opening files one at a time.
+- Keep proposed text and supporting evidence after the originating Bench is removed.
+- Protect local data from invalid or conflicting writes.
+- Make scripts and their output easy to compare with what the user currently wants.
 
 **Non-Goals:**
-- A reusable privileged executor, harness publication tools, automatic execution, or a background service.
-- Approval markers, frozen Markdown handoffs/manifests, dependency execution, automatic result import, or a remote reconciliation engine.
-- A dedicated interactive pending-work UI, distributed execution locks, exactly-once publication, or automatic rollback.
-- Generalizing PR decisions into issue decisions, merging canonical decision/history storage with pending work, or introducing a generic maintainer-memory framework.
+- A service or tool that publishes to GitHub, runs scripts, or imports results automatically.
+- Approval markers, frozen handoff bundles, or a system for ordering dependent actions.
+- A dedicated pending-work UI.
+- Tracking every execution attempt or requiring script revisions to match stored revisions.
+- Preventing duplicate remote writes across machines, guaranteeing that a write happens exactly once, or automatically undoing writes.
+- Replacing PR decisions or analysis history, adding issue decisions, or building a general-purpose memory system.
 
 ## Decisions
 
-### 1. Durable pending work, not an execution plan
+### 1. Keep proposed changes in one JSON file
 
-Use one canonical structured JSON pending-work store under the configured maintainer root, separate from PR decisions:
+Use one main JSON file under the configured maintainer root, separate from PR decisions. Keep larger supporting documents alongside it:
 
 ```text
 state/pending-work.json
@@ -32,99 +39,111 @@ pending-work/context/<contribution-id>/proposal.md
 pending-work/context/<contribution-id>/...supporting evidence...
 ```
 
-The JSON document holds the schema version, proposals, lightweight activity context, prior proposal revisions, and brief outcome/update notes. Each proposal has a stable opaque ID, explicit repository/target, kind, proposed payload, rationale, provenance/context links, disposition, and revision attribution. Keep Markdown text as JSON strings where useful for proposed bodies; inline review comments remain structured paths, lines, sides, and bodies. Never mix private rationale into publishable content implicitly. Validate the whole document before writes; malformed or unsupported data must produce actionable errors rather than silently dropping records.
+The JSON file contains a schema version, proposals, short activity notes, retained earlier content, and brief notes about updates or completed work. Each proposal has:
+- A stable ID.
+- An explicit repository and target, such as an issue or PR number.
+- The kind of change and the proposed text or other values.
+- The reason for the change and links to its sources or supporting evidence.
+- A status: `pending`, `completed`, or `discarded`.
 
-No YAML parser, Markdown-per-proposal files, or second canonical history store is needed. Large evidence and unaccepted child contributions can remain separate linked files. Generated scripts use the existing `artifacts.generatedScriptsDir`, not the pending-work store or Bench checkouts. No handoff bundle or receipt store is introduced; referenced evidence survives Bench removal.
+Keep proposed Markdown bodies as JSON strings. Keep inline review comments as structured paths, line numbers, sides, and bodies. Do not add private reasoning to text that will be posted. Validate the whole document before writing it; report invalid or unsupported data rather than dropping it.
 
-Support issue/PR comments, PR reviews, issue creation, review-thread resolution, PR-description replacement, and label additions/removals. An intent can be stored even when high-level `gh` cannot express it. No remote baseline or execution-ready validation is required merely to retain a proposal.
+Content fingerprints may help compare proposals, but they are optional context. They do not prove that something was posted or decide whether work is complete.
 
-Activity context groups related investigation/triage work and can span several targets. Proposals may accumulate context from several activities; no activity exclusively owns pending intent. Grouping informs inference and review, not execution ordering, atomic batches, or typed output references. A brief activity note can record an item considered with no change needed without manufacturing a pending proposal.
+The supported changes are listed in the proposal: comments, reviews, new issues, review-thread resolution, PR descriptions, and labels. A proposal can be saved even if a high-level `gh` command cannot carry it out. Saving an idea does not require checking GitHub's current state or preparing an executable plan.
 
-Alternatives rejected: Markdown-per-proposal storage adds parsing/export machinery when the agent is the main interface; a generalized issue/PR memory schema expands scope before practical experience; treating every proposal as an executable specification couples retention to publication capabilities.
+Activity notes describe related work, such as triaging several issues or investigating one PR. A proposal can relate to several activities. These links help the agent find and understand work; they do not define execution order or require related proposals to be run together. An activity note can also say that an issue needs no changes, without creating a proposal.
 
-### 2. Agent tools support consolidated conversation
+Large evidence files and unaccepted child-agent notes stay in the durable context directories. Scripts stay in `artifacts.generatedScriptsDir`, not in the pending-work store or Bench checkout. Removing a Bench must not remove this material.
 
-Provide shared local list/load/create/update/discard/complete functions and tool adapters. Compact listing includes IDs, revisions, repositories/targets, kind, disposition, short rationale, and unresolved outcome notes. Filters support target/repository/activity; full loading supports a selected set of proposals so the agent can review related work in one conversation. Listing does not dump every payload or context document.
+One JSON file avoids a YAML parser or machinery for reading and rewriting a separate Markdown file for every proposal. Do not add another history store or a general issue/PR memory model.
 
-Inference matches semantic intent across activities and sessions, preserves useful rationale, and surfaces contradictions instead of silently merging them. New subagent contributions use unique durable context directories; the parent discovers them and serializes accepted canonical changes. Context cleanup is explicit and reference-aware, never age-based or tied to Bench closure.
+### 2. Let the agent review and update related work together
 
-The agent can review a whole triage batch, all pending work for a target, or a selected kind across targets. For a PR investigation, the review and proposed follow-up issues stay contextually related but independently selectable. For a single issue, comments and labels can be reviewed together without becoming an indivisible execution unit.
+Provide shared local functions and tools to list, load, create, update, discard, and complete proposals. Listing returns short summaries: ID, repository and target, kind, status, reason, and any unresolved outcome. Filter by repository, target, or activity. Load the full details of selected proposals together rather than dumping every proposed body and evidence file into a listing.
 
-Natural-language updates are first-class input. If the user says "I updated that issue already," infer the affected proposal from the conversation and stored context. Record a brief dated attribution such as "user confirmed comment posted; labels still pending" and update only the covered intent. Where a proposal bundles partially handled work, preserve the prior revision and refine the remaining proposal rather than declaring all of it complete. Ask only when the scope or target is genuinely ambiguous; do not demand proposal IDs or a result file from the user.
+Before creating a proposal, the agent looks for existing work on the same subject, including work from earlier activities or sessions. It uses judgment to decide whether new information updates an existing proposal or calls for a separate one. Preserve useful reasoning and sources. If proposals contradict each other, explain the disagreement instead of silently combining them.
 
-Keeping or selecting intent does not grant standing publication authority, trigger script generation automatically, or mark anything completed. No dedicated UI is necessary. Existing PR decisions can be consulted alongside proposals, but retain their own schema, tools, buckets, and analysis-history obligations. A completed comment does not automatically change a PR bucket; do not encode proposals inside decision observation strings.
+Child agents write to unique durable context directories. The parent finds their contributions and accepts changes into the main JSON file one at a time. Cleanup is explicit: do not delete referenced, unresolved, or uniquely useful evidence just because it is old or its Bench has closed.
 
-### 3. Local concurrency and revision-aware outcomes
+The user can review a whole triage batch, all work for one target, or one kind of change across targets. For example, a PR review and follow-up issues can share context while remaining separately selectable. An issue comment and its label changes can be discussed together without requiring both to be carried out together.
 
-Use locked read-modify-write transactions and atomic JSON replacement, reusing the decision-store ownership/cancellation patterns without sharing its lock or state file. Check expected proposal/document revisions under the pending-work lock and merge mutations into the latest document, preserving unrelated proposals and context. External manual editors do not participate in advisory locking; detect stale input and document remaining limits. The supported mutation surface is the local tools, not ad-hoc JSON scripts.
+If the user says "I updated that issue already," use the conversation and saved context to work out what they mean. Record a short dated note, such as "user confirmed comment posted; labels still pending." If only part of a proposal was handled, keep the earlier content and update the proposal to describe what remains. Ask only when the target or scope is genuinely unclear; users do not need to supply IDs or result files.
 
-A content revision fingerprint covers validated target and proposed behavior. It is an attribution token, not an approval mechanism. Content/target changes produce a new revision; disposition and outcome bookkeeping do not relabel old execution as new coverage. Preserve prior content and outcome notes before revising or retiring a proposal.
+Keeping or selecting proposals does not authorize publication, request a script, or mark the work done. PR decisions remain separate, with their existing tools, buckets, and analysis-history rules. Posting a comment does not automatically change a PR bucket. Do not store proposals in decision observation strings.
 
-Use only `pending`, `completed`, and `discarded` dispositions. Record uncertainty/conflicts as brief visible notes on pending work, not an elaborate readiness state machine or execution ledger. The agent supplies explicit proposal/revision attribution and a dated evidence or user-confirmation note to mutation tools; the user need not speak in IDs/revisions. An unambiguous user statement can establish completion without a script result or mandatory remote verification. A result for an older revision can be recorded historically but cannot by itself complete current revised intent. Evidence of failure or absence of a result is not proof that no remote write occurred.
+### 3. Protect local writes; use judgment to work out what happened remotely
 
-### 4. Human-verifiable handoffs generated on demand
+Reuse the decision store's lock ownership and cancellation patterns, but use a separate pending-work lock and file. Hold the lock while reading, changing, and writing the document. Reject stale local edits and replace the JSON file atomically so concurrent writers do not overwrite each other's changes. Preserve unrelated proposals and context.
 
-Extend the existing handoff skill, not a script generator service or command runner. After the user selects the work and requests a handoff, generate a standalone readable Bash script by default; honor another requested language or format. Use `0755` for executable scripts and return their absolute paths. Generation and syntax checking never authorize running them.
+These checks protect local storage. They do not decide whether a script fulfilled a proposal. Manual file editors do not take the tool's lock; detect stale input where possible and document that limit. Use the local tools for supported changes, not ad-hoc JSON scripts.
 
-The script is the final verification surface. Each proposal section identifies its proposal ID/revision, explicit repository/target, intended change, and relevant rationale. Keep proposed publication text inline in quoted heredocs or similarly readable literals, not encoded blobs or external pending-work inputs read at runtime. Shell-like payload text must remain literal data. Simple loops over explicit targets and small named helpers are welcome where they reduce repetition; do not hide writes or payloads inside a generic framework. Keep result bookkeeping short and separate from publication logic.
+When updating or closing a proposal, keep useful earlier content and notes. Do not add unique publication-revision IDs, require matching fingerprints, or build a log of every execution attempt.
 
-Favor high-level commands such as `gh issue create`, `gh pr edit`, `gh issue edit`, and `gh pr review`. Avoid `gh api`/raw REST/GraphQL in generated handoffs. If a command cannot express the exact intent, seek an efficient goal-preserving workflow alternative and agree it with the user. For example, a consolidated follow-up comment is not silently interchangeable with resolving individual review threads. Avoid assigning many awkward manual steps as the default fallback. If no suitable alternative exists, leave the unsupported portion pending and discuss the tradeoff rather than pretending it was handled.
+The agent decides what happened and what remains by looking at the script, its output, user statements, saved context, and read-only GitHub checks where useful. Record a brief dated explanation of the update. The tools do not require a matching execution revision or structured result file to record that decision.
 
-Use visible, action-appropriate checks when practical, such as checking the expected PR head before a review or guarding a description replacement against intervening edits. Refuse conflicting changes rather than silently adapting the proposal. Keep label changes additive/subtractive, preserving unrelated labels. Checks are individually authored script behavior, not a new universal validator. Document unavoidable check/write races.
+For example, an old script might post "Please add tests" after the proposal changes to "Please add tests for empty input." The script shows the text it used, and its output reports whether it was posted. The agent compares that with the user's current goal, then keeps, changes, or completes the pending work as appropriate. Matching fingerprints alone would not prove completion; different fingerprints do not prevent the agent from making a well-supported update.
 
-Alternative rejected: a reusable executor with manifests, approval hashes, and typed dependencies. It obscures the actual writes and is unnecessary to make pending work useful.
+Clear user confirmation is enough to record completion without script output or a mandatory GitHub check. If only some work was done, record that and keep the rest pending. If the outcome is unclear, leave a visible note and investigate before repeating a write. Failure output or missing output does not prove that nothing was posted.
 
-### 5. Privileged execution and modest result feedback
+### 4. Prepare readable scripts only when requested
 
-Expect a human may run the script using `su`. Do not assume the invoking user's cwd, HOME, PATH setup, or GitHub authentication survives switching users. Use explicit absolute artifact/result paths, explicit repository arguments, and clearly stated runtime/authentication prerequisites. Do not embed credentials, invoke `su` automatically, or assume root access is needed.
+Extend the handoff skill rather than building a script generator service or runner. When the user selects work and requests a handoff, prepare a standalone Bash script unless they ask for another language or format. Give executable scripts mode `0755` and return their absolute paths. Generating a script or checking its syntax does not authorize running it.
 
-Agree a result destination accessible to the executing user and readable by the agent. Check writability before publication, avoid symlink/clobber hazards and overly permissive directories, and document required parent-directory traversal. Create only nonsensitive result output with deliberate read permissions; do not make credentials or unrelated files readable to solve access problems. Do not require pending-work mutation permissions for the privileged user. Temporary payload files, if needed by high-level commands, are created securely and cleaned up by the script.
+A human should be able to read the script and see every GitHub write. Each section shows the repository, target, intended change, and relevant reason. Include proposal IDs or optional fingerprints where useful as references, not as required execution metadata.
 
-Use a small versioned JSON result convention. For example:
+Put text to be posted directly in quoted heredocs or similarly readable literals. Do not encode it or read it from pending-work files at runtime. Text containing shell syntax must be passed as data, not executed. Simple loops over explicit targets and small named helpers are fine when they reduce repetition. Do not hide writes or text behind a general-purpose framework. Keep output handling short and separate from the write commands.
 
-```json
-{
-  "schemaVersion": 1,
-  "scriptId": "handoff-example",
-  "proposals": [
-    {
-      "id": "proposal-example",
-      "revision": "sha256:example",
-      "outcome": "succeeded",
-      "url": "https://github.com/OneBusAway/maglev/issues/42"
-    }
-  ]
-}
-```
+Prefer high-level commands such as `gh issue create`, `gh pr edit`, `gh issue edit`, and `gh pr review`. Avoid `gh api` and raw REST or GraphQL calls. If a command cannot do exactly what was proposed, discuss an efficient alternative with the user and agree on any change in meaning. Posting one follow-up comment, for example, is not the same as resolving individual review threads. Do not silently substitute it or default to many awkward manual steps. If there is no acceptable alternative, leave that part pending.
 
-Outcomes are `succeeded`, `failed`, or `unknown`; optional fields carry remote identifiers and brief errors. This is feedback, not an authoritative execution ledger. Record an unknown attempt before a write and update the result after its outcome when this can be kept simple. Preserve already recorded outcomes on later failure. If feedback cannot be recorded reliably, stop before additional writes and explain the uncertainty. Do not promise complete interruption coverage or automatic retries.
+Add visible checks where practical: check the expected PR head before posting a review, or check that a description has not changed before replacing it. Stop conflicting writes rather than silently changing the plan. Add or remove only the selected labels, leaving other labels alone. These checks belong in the individual script, not a new universal validator. Explain that GitHub can still change between a check and a write.
 
-On return, the agent reads the file using ordinary artifact tools, matches IDs/revisions, and discusses or verifies remote outcomes where needed. It updates canonical pending-work state through normal local tools, with an evidence note. Missing or ambiguous output leaves intent pending/uncertain; an old script's success never closes a new revision. No receipt importer, automatic watcher, or remote reconciliation service is built.
+A reusable executor with manifests, approval hashes, and action dependencies would make the writes harder to inspect and is not needed here.
 
-### 6. Review-draft compatibility without execution coupling
+### 5. Support another execution user and ordinary output
 
-Preserve existing save/clear/list/load names, parameters, event/body/comment semantics, compatible JSON `outputPath`, and viewer entrypoint. Non-destructively import existing JSON on explicit access, retaining source/hash tracking to avoid duplicates; malformed legacy drafts produce actionable errors. The single JSON pending-work store is canonical after import; existing per-PR JSON draft files become recoverable derived compatibility exports. Retain the legacy Maglev path and namespace other repositories to avoid PR-number collisions.
+A human may run the script using `su`. Do not assume their working directory, `HOME`, `PATH`, or GitHub authentication survives switching users. Use absolute script and output paths where files are used, explicit repository arguments, and clear runtime and authentication prerequisites. Do not embed credentials, invoke `su` automatically, or assume root access is needed.
 
-List/load/view reconcile derived exports without duplicate proposals; clear discards the current pending review without removing other kinds or history. Recover interrupted canonical/export updates on next explicit access. Preserve source artifacts and saved analysis decisions. Neither migration nor draft operations grant approval, generate scripts, start Benches, or launch reviews.
+The human can pass the script and its ordinary output back to the agent. A separate result file is optional. When writing output to a file:
+- Agree on a path the execution user can write and the agent can read.
+- Check the destination before publishing; avoid symlinks, accidental overwrites, and overly permissive directories.
+- State which parent directories each user needs to traverse.
+- Write only nonsensitive information with deliberate read permissions. Do not expose credentials or relax permissions on unrelated files.
 
-Retain coherent head/diff validation, robust quoted/renamed path handling, and full inline-comment validation on review save paths. These are review compatibility obligations, not prerequisites for every pending proposal. PR analysis evidence remains in decisions through the existing analysis-record workflow.
+The execution user does not need permission to change the pending-work store. Create temporary payload files securely and clean them up after use.
+
+Action summaries, normal command output, URLs, and brief errors are enough for follow-up. Use JSON only if it helps a particular handoff; there is no required result schema or pre-write attempt record. Preserve useful output from earlier actions if a later action fails, where practical. Make partial success and uncertainty clear. Do not promise that every interruption will be recorded or retry writes automatically. If an agreed output file cannot be written during execution, report the problem and stop further writes rather than silently losing feedback.
+
+When the script and output come back, the agent reads them and compares what happened with current pending work. It can check GitHub or ask a focused question if needed, then update proposals through the local tools with a brief explanation. Missing JSON output or different fingerprints do not block a well-supported update. Leave genuinely unclear work pending with a note. Do not add an automatic result importer, watcher, or remote tracking service.
+
+### 6. Keep existing review-draft interfaces working
+
+Keep the existing save, clear, list, and load names and parameters, review event/body/comment behavior, compatible JSON `outputPath`, and viewer command. Import existing JSON when explicitly accessed, not at startup. Track the source and its hash to avoid duplicate imports. Report malformed drafts without deleting or replacing them.
+
+After import, the pending-work file is the source of truth. Existing per-PR JSON files become compatibility exports that can be rebuilt from it. Keep the existing Maglev path; give other repositories separate paths so the same PR number does not cause a collision. Retain the original JSON source artifacts.
+
+List, load, and view operations repair exports if needed without creating duplicate proposals. Clear discards only the current pending review, not other kinds of work or history. If writing the main file succeeds but exporting is interrupted, recover on the next explicit access. Do not change saved analysis decisions. Importing or clearing drafts does not approve anything, generate scripts, start Benches, or launch reviews.
+
+Keep review validation: use a consistent PR head and diff, handle quoted and renamed paths, and validate every inline comment. These checks apply to review saves, not every kind of proposal. PR analysis history still belongs in decisions through the analysis-record workflow.
 
 ## Risks / Trade-offs
 
-- [Semantic consolidation or conversational completion loses intent] -> Preserve provenance, brief attributed notes, prior revisions, and remaining work; ask only for genuine ambiguity.
-- [Single-document updates overwrite unrelated work] -> Hold the pending-work lock over full read-modify-write, validate stale revisions, and test concurrent distinct-proposal mutations.
-- [Feature becomes a generic memory redesign] -> Leave PR decisions/history untouched and defer cross-issue/PR generalization until practical use demonstrates a need.
-- [Readable scripts become miniature frameworks] -> Prefer explicit sections and simple helpers; judge whether a human can identify every write without tracing an engine.
-- [High-level commands cannot express stored intent] -> Keep intent independently; agree an efficient alternative or leave it pending, never silently change semantics.
-- [Privileged results are inaccessible or disclose secrets] -> Agree paths/permissions before writes; output only minimal nonsensitive evidence and test with separate execution/read identities where available.
-- [A script is stale or runs twice] -> Include revision attribution and visible preconditions, explain non-idempotent writes, and reconcile uncertain attempts before reruns; no exactly-once claim.
-- [Result output is mistaken for proof] -> Agent/user review and remote checks where needed; never auto-close revised intent.
-- [Legacy exports drift] -> Recoverable exports, source tracking, and crash/duplicate tests; retain original artifacts.
+- [The agent drops unfinished work] -> Keep earlier content, sources, and brief notes about what was done and what remains. Ask when the user's meaning is unclear.
+- [One writer overwrites another's changes] -> Lock the full read/change/write operation, reject stale local edits, and test concurrent updates to different proposals.
+- [The store grows into a general memory system] -> Leave PR decisions and history alone; do not add issue decisions or broader memory features.
+- [Scripts become hard to inspect] -> Use explicit sections and simple helpers. A human should be able to find every write without tracing a framework.
+- [A high-level command cannot make the proposed change] -> Agree on an alternative with the user or leave the work pending. Do not silently change what the action does.
+- [Output is unreadable by the agent or exposes secrets] -> Agree on file paths and permissions when capturing output. Keep it nonsensitive and test with separate users where available.
+- [An old script runs, or a script runs twice] -> Show targets, text, and relevant checks. Explain duplicate-write risks and investigate unclear attempts before rerunning.
+- [Output or a fingerprint is treated as proof] -> Compare what actually happened with the current goal; do not mark work done automatically.
+- [Compatibility JSON falls out of sync] -> Track import sources, rebuild exports, test interrupted writes and duplicate imports, and keep original files.
 
 ## Migration Plan
 
-1. Add the pending-work schema/store and configured paths, with no startup mutation or live publication.
-2. Add local tools and conversational/contribution guidance, including revision-aware completion.
-3. Adapt legacy review interfaces non-destructively and test export recovery.
-4. Update handoff/artifact guidance with readable-script and result conventions, validated against stubbed `gh` only.
-5. Update README, architecture docs, and maintainer instructions. Rollback retains original JSON, compatibility exports, pending-work data/evidence, and generated artifacts; do not relocate state or run cleanup implicitly.
+1. Add the JSON schema, store, and configured paths. Do not create or migrate state at startup or publish anything.
+2. Add local tools and guidance for reviewing proposals, accepting child contributions, and recording what happened and what remains.
+3. Adapt the existing review interfaces without deleting original drafts; test export recovery.
+4. Update handoff and artifact guidance for readable scripts and simple output. Test with stubbed `gh` only.
+5. Update README, architecture docs, and maintainer instructions.
+
+If adoption is rolled back, retain original JSON, compatibility exports, pending-work data, supporting evidence, and generated scripts. Do not move state or run cleanup implicitly.
