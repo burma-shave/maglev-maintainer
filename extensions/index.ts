@@ -1,5 +1,6 @@
 import { DISPLAY_NAME, INFO_COMMAND, STATUS_COMMAND } from "./identity.ts";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
+import { join } from "node:path";
 import { formatMaglevCheckout, resolveMaglevCheckout } from "./maglev-checkout.ts";
 import { registerPendingWorkTools } from "./pending-work-tools.ts";
 import { registerApiRuntimeTools } from "./api-runtime-tools.ts";
@@ -234,7 +235,6 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 				benchStateDir: BENCH_STATE_DIR,
 				checkoutDir: BENCH_CHECKOUTS_DIR,
 				companionReposDir: COMPANION_REPOS_DIR,
-				obaWorkspace: process.env.OBA_WORKSPACE,
 			});
 			return toolResult(formatWorkspaceContext(context), context);
 		},
@@ -244,17 +244,16 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_checkout",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev Checkout",
-		description: "Resolve or clone OneBusAway/maglev independently of a PR Bench. Dry-run by default; existing checkouts are inspected without fetching, switching, or resetting.",
+		description: "Resolve or clone OneBusAway/maglev at maintainer-root/checkouts/maglev independently of a Bench. Only apply/ref are supported, with no destination override. Dry-run by default; existing checkouts are inspected without fetching, switching, or resetting.",
 		promptSnippet: "Resolve or clone the main Maglev source checkout safely.",
 		promptGuidelines: [
 			"Use maglev_workspace_context first, then maglev_checkout when Maglev source is needed outside a PR Bench.",
-			"Set apply true only when the user explicitly requests a clone/checkout. Existing local work is always preserved; report returned warnings.",
+			"Set maglev_checkout apply true only when the user explicitly requests a clone/checkout. Only apply/ref are supported; OBA_WORKSPACE does not change placement. Existing local work is always preserved; report returned warnings.",
 		],
 		parameters: MaglevCheckoutParamsSchema,
 		async execute(_toolCallId, params) {
-			const result = await withFileMutationQueue("maglev-pr-checkout", () => resolveMaglevCheckout(params, {
+			const result = await withFileMutationQueue(join(BENCH_CHECKOUTS_DIR, "maglev"), () => resolveMaglevCheckout(params, {
 				checkoutDir: BENCH_CHECKOUTS_DIR,
-				obaWorkspace: process.env.OBA_WORKSPACE,
 			}));
 			return { ...toolResult(formatMaglevCheckout(result), result), isError: !result.ok };
 		},
@@ -264,18 +263,17 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_companion_repos_resolve",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev Companion Repos Resolve",
-		description: `Resolve OBA companion repositories such as maglev.wiki, clients, and legacy Java under the ${DISPLAY_NAME} framework.`,
+		description: `Resolve OBA companion repositories at maintainer-root/companion-repos through shared managed creation. Missing repositories are shallow-cloned with local group sharing; OBA_WORKSPACE does not change placement.`,
 		promptSnippet: "Resolve local OBA companion repos for Maglev API/spec review skills.",
 		promptGuidelines: [
 			`Use maglev_companion_repos_resolve from ${DISPLAY_NAME}-integrated OBA API skills instead of shell resolver scripts.`,
 			"Include returned warnings or notes as caveats in the final analysis.",
-			"Reference-only repos may be cloned or fast-forwarded; maglev.wiki is editable and is not pulled automatically after clone.",
+			"maglev_companion_repos_resolve authorizes missing-companion creation through the checkout manager. Reference-only repos may be fast-forwarded; maglev.wiki is editable and is not pulled automatically after clone.",
 		],
 		parameters: CompanionReposParamsSchema,
 		async execute(_toolCallId, params) {
 			const result = await resolveCompanionRepos(params, {
 				companionReposDir: COMPANION_REPOS_DIR,
-				obaWorkspace: process.env.OBA_WORKSPACE,
 			});
 			return toolResult(formatCompanionReposReport(result), result);
 		},

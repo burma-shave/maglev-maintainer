@@ -136,11 +136,11 @@ Bench lifecycle is implemented directly in the package, not through legacy
 `prrs-*` scripts. Generated privileged handoff scripts live outside package source
 under the configured maintainer root.
 
-`maglev_workspace_context` exposes the package's maintainer-root paths, current/target PR Bench conventions, artifact directories, companion repo root, and deterministic tool capability names as JSON so package skills can avoid hard-coded `/workspace` assumptions.
+`maglev_workspace_context` exposes the package's maintainer-root paths, current/target PR Bench conventions, artifact directories, companion repo root, and deterministic tool capability names as JSON so package skills can avoid hard-coded `/workspace` assumptions. Context and storage path discovery are read-only, including before the root has been provisioned. Checkout creation delegates through the shared manager/storage/core APIs described in [managed repositories](docs/managed-repositories.md).
 
-`maglev_checkout` resolves Maglev itself at `<maintainer-root>/checkouts/maglev`, or `$OBA_WORKSPACE/maglev`. Pass `path` to select another checkout root. Missing checkouts are planned by default; `apply: true` clones the remote default branch, or checks out an explicit branch/tag/SHA (`ref`) at detached HEAD in a new clone. Existing checkouts are validated and inspected without fetching, updating, switching, or resetting; a supplied ref must already resolve locally to HEAD. Dirty work is preserved. Results include `ready`, revision, branch, dirty state, and warnings. `ok: true` with `ready: false` is a plan only. Failed clones clean up only their temporary staging directory. This tool does not create a PR Bench or start services. The workspace context exposes its path and capability name; use the `maglev-checkout` skill for the safe workflow.
+`maglev_checkout` resolves Maglev itself at `<maintainer-root>/checkouts/maglev`. Its only arguments are `apply` and `ref`; destination overrides are rejected and `$OBA_WORKSPACE` no longer changes placement. External workspace repositories are left untouched. Missing checkouts are planned by default; `apply: true` clones the remote default branch, or checks out an explicit branch/tag/SHA (`ref`) at detached HEAD in a new clone. Existing checkouts are validated and inspected without fetching, updating, switching, or resetting; a supplied ref must already resolve locally to HEAD. Dirty work is preserved. Results include `ready`, revision, branch, dirty state, and warnings. `ok: true` with `ready: false` is a plan only. Failed clones clean up only their temporary staging directory. This tool does not create a PR Bench or start services. The workspace context exposes its path and capability name; use the `maglev-checkout` skill for the safe workflow.
 
-`maglev_companion_repos_resolve` resolves OBA companion repos under `/var/lib/maglev-maintainer/companion-repos` by default, or under `$OBA_WORKSPACE` when explicitly set. Reference-only repos (`wayfinder`, `js-sdk`, mobile clients, and legacy Java) are cloned on first use and fast-forwarded when clean on `main`/`master`; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Tool warnings/notes should be carried into OBA API review reports as caveats.
+`maglev_companion_repos_resolve` resolves OBA companion repos under `<maintainer-root>/companion-repos`. `$OBA_WORKSPACE` no longer changes placement; external workspace repositories remain untouched. Resolution retains authorization to create missing companions through the shared checkout manager, using shallow clones with verified repository-local group sharing. Reference-only repos (`wayfinder`, `js-sdk`, mobile clients, and legacy Java) are cloned on first use and fast-forwarded when clean on `main`/`master`; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Tool warnings/notes should be carried into OBA API review reports as caveats.
 
 Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text so callers should not craft ad-hoc Python/JQ scripts to read state files.
 
@@ -385,7 +385,11 @@ runtime identity. Use the stable `benchId` to stop that runtime even after remov
 the Bench's registry entry.
 Legacy uses packaged Docker assets and the pinned Java release in
 `assets/legacy-oba/VERSION` (currently 2.7.1), with matching source cached under
-the maintainer root. It runs published Maven artifacts, not local Java edits.
+`<maintainer-root>/runtimes/source/oba-<version>`. Authorized start uses the shared
+checkout manager to create a shallow clone of tag `v<version>` with verified local
+group sharing. Plans/status never create source caches; creation errors stop
+build/start before Compose assets are published. Existing caches are inspected,
+not updated or reconfigured. It runs published Maven artifacts, not local Java edits.
 
 Example tool inputs:
 
@@ -441,6 +445,17 @@ first (open F6). The loop above checks all files; it is not a TypeScript typeche
 
 Tests live in `tests/`; shared test fixtures and factories live in `testdata/`.
 
+## Repository sharing and trust
+
+All four managed creation paths verify repository-local
+`core.sharedRepository=group` on new clones. Existing repositories are not
+reconfigured or migrated. Sharing is separate from group membership, filesystem
+permissions/umask/ACL provisioning, and Git's per-user ownership trust. The
+package never writes global Git trust configuration or changes ownership.
+See [shared access and scoped Git trust](docs/managed-repositories.md#shared-access-and-git-trust)
+for operator setup, exact-path trust, and directory-scoped trust where supported
+by the installed Git version. Never default to universal trust.
+
 ## Module layout
 
 The extension keeps Pi-specific adapter code separate from ordinary TypeScript functions:
@@ -450,6 +465,10 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/tool-namespace.ts` — stable `maglev` tool grouping metadata, independent of package branding.
 - `extensions/constants.ts` — repo names, schema versions, bucket constants, snapshot staleness threshold, and login sets.
 - `extensions/paths.ts` — the shared maintainer root path plus all root-relative state, checkout, bench, and pending-work paths.
+- `extensions/storage.ts` — injectable, read-only storage paths and explicitly authorized parent-directory provisioning.
+- `extensions/checkout-core.ts` — root-independent staged cloning, local sharing verification, checkout inspection, exclusive publication, and cleanup.
+- `extensions/checkout-manager.ts` — conventional destinations and clone policy shared by standalone, Bench, companion, and pinned legacy creation.
+- `extensions/companion-definitions.ts` — shared known companion URLs, canonical names, aliases, and reference/editable policy.
 - `extensions/types.ts` — shared GitHub snapshot, decision, and PR Bench types.
 - `extensions/schemas.ts` — TypeBox schemas for Pi tool parameters.
 - `extensions/utils.ts` — generic helpers for timestamps, subprocesses, atomic JSON writes, and Pi tool result formatting.

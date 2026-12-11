@@ -26,6 +26,49 @@ alias; no legacy state paths are auto-discovered. Keep existing roots configured
 across renames to preserve active Bench paths and Docker runtime identity. See
 README for rename/cutover guidance.
 
+## Managed repository creation
+
+Legacy runtime applied start calls `checkoutLegacySource(version, { apply: true })`
+for `<maintainer-root>/runtimes/source/oba-<version>` with shallow tag selection
+`v<version>`. Creation/inspection errors stop Compose publication/build/start.
+Planning and status do not provision source directories. Runtime execution owns
+cancellation/logging and the later build/readiness lifecycle, not the manager.
+
+Creation follows `workflow/tool → CheckoutManager → Storage + checkoutCore`.
+`extensions/storage.ts` reuses `resolveMaintainerRoot()` and exposes read-only
+`root`, `checkoutRoot`, `companionRepoRoot`, and `legacySourceRoot` properties.
+Only explicit `ensureDirectory(parent)` provisions managed parent directories;
+it never creates the final repository destination.
+
+`extensions/checkout-manager.ts` provides `checkoutMaglev(options)`,
+`checkoutBench(benchId, options)`, `checkoutCompanionRepo(nameOrUrl, options)`, and
+`checkoutLegacySource(version, options)`. Destinations are respectively
+`checkouts/maglev`, `checkouts/<bench-id>`, `companion-repos/<canonical-name>`, and
+`runtimes/source/oba-<version>` under storage.root. Companion names, URLs, and
+aliases use the existing repository definitions. The manager provisions only
+for authorized missing-target creation; plans and existing-checkout reuse do
+not provision directories. Bench uses GitHub CLI cloning; companions are shallow;
+legacy sources are shallow and pinned to a version tag.
+
+`extensions/checkout-core.ts` has no root configuration or workflow categories.
+It requires an existing parent, inspects root/origin identity, stages clones with
+verified repository-local group sharing, runs new-clone-only preparation, reserves
+the target exclusively, and publishes without overwriting competitors. Partial
+targets are preserved and marked incomplete; future resolution fails closed.
+See [managed repository API contracts](managed-repositories.md) for options,
+structured outcomes, execution injection, and cleanup responsibilities.
+
+`maglev_checkout` is a thin schema/manager/result adapter with only `apply` and
+`ref` arguments. It rejects destination overrides. Workspace context discovers
+the same storage-derived standalone path without writes; `$OBA_WORKSPACE` does
+not affect standalone placement and external repositories are untouched.
+
+Clone policy is separate from updates/lifecycle: existing checkouts are not
+fetched, switched, reset, or configured by the manager/core. Standalone ref
+selection is bounded to new-clone preparation; Bench PR/branch selection, registry,
+sessions, companion reference fast-forwards/wiki freshness, and runtime build/start
+remain workflow-owned. Each workflow retains its own creation authorization.
+
 ## Shared Bench model
 
 A Bench has a stable ID, repository (`OneBusAway/maglev` initially), branch, checkout,
@@ -38,8 +81,18 @@ Legacy `pr-N` Benches remain discoverable without manifests. Association require
 matching snapshot head repository/branch and rejects duplicate PR environments.
 Checkout, session, and artifacts remain unchanged; PR resolution follows the manifest.
 
-`bench-core.ts` plans/executes the common lifecycle. PR checkout/fork handling, head
-comparison, and reset are PR-specific additions. `bench.ts` provides shared discovery
+`bench-core.ts` plans/executes the common lifecycle. For an authorized missing
+checkout it calls `CheckoutManager.checkoutBench(id, { apply: true })`, which uses
+GitHub CLI cloning through the shared staging/sharing/publication core at
+`checkouts/<id>`. Process execution still uses the Bench execution adapter and
+creation errors retain the executed-action report. Only after a ready checkout
+does the workflow perform PR/branch selection, HEAD validation, caller-context
+persistence, and tmux/Pi startup, in that order. A branch/PR setup failure leaves
+the created checkout for explicit recovery; existing-checkout recovery does not
+clone, pull, or reset it. Integration tests in `tests/general-bench.test.ts` cover
+local Git creation/sharing and recovery with tmux mocked; `tests/bench.test.ts`
+and `tests/bench-context.test.ts` cover PR setup and context ordering.
+PR checkout/fork handling, head comparison, and reset are PR-specific additions. `bench.ts` provides shared discovery
 and lifecycle operations plus PR compatibility views. `bench-tools.ts` registers
 `maglev_bench_list`, `resolve_pr`, `inspect`, `start`, `reset`, `close`, and
 `associate_pr` (each with the `maglev_bench_` prefix). Duplicate PR lifecycle
@@ -214,7 +267,7 @@ See README for the public name and workspace capability-key migration.
 GitHub/state/context tools:
 
 - `maglev_workspace_context`: return maintainer-root paths, current/target PR Bench context, artifact directories, companion repo root, naming conventions, and tool capability names. Config-aware skills should call this rather than hard-coding `/workspace` paths or repo-local output directories.
-- `maglev_companion_repos_resolve`: resolve OBA companion repos for API/spec review skills. By default repos live under `/var/lib/maglev-maintainer/companion-repos`; `$OBA_WORKSPACE` is an explicit override. Reference-only repos are cloned/fast-forwarded when safe; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Warnings/notes are returned as structured anomalies for the calling skill to report as caveats.
+- `maglev_companion_repos_resolve`: resolve OBA companion repos for API/spec review skills. Repos live under `<maintainer-root>/companion-repos`; `$OBA_WORKSPACE` does not affect placement. Resolution authorizes missing-companion creation through `CheckoutManager.checkoutCompanionRepo`; post-resolution updates remain in the companion workflow. Reference-only repos are cloned/fast-forwarded when safe; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Warnings/notes are returned as structured anomalies for the calling skill to report as caveats.
 - `maglev_pr_snapshot_staleness`: check the local snapshot `fetchedAt` against `SNAPSHOT_STALE_AFTER_HOURS` from `extensions/constants.ts` (currently 4 hours). No live GitHub calls.
 - `maglev_pr_refresh_metadata`: fetch all open PR metadata and write the facts snapshot.
   - Current implementation is sequential: `gh pr list`, then one `gh pr view` per PR.
@@ -263,7 +316,7 @@ The core start planner currently treats these as warnings requiring explicit ack
 Draft status, merge state, failing checks, missing/stale triage decisions, pinning,
 and stack-parent gaps are informational only, not start blockers.
 
-Start plans use `gh repo clone` to create `/var/lib/maglev-maintainer/checkouts/pr-N` when needed, then `gh pr checkout N --repo OneBusAway/maglev --branch pr-N` inside that checkout. GitHub CLI handles same-repo and fork PR checkout/push configuration inside the independent PR Bench checkout, avoiding repository-config coupling between PR Benches.
+Start plans describe checkout-manager delegation, whose core uses `gh repo clone` to create `/var/lib/maglev-maintainer/checkouts/pr-N` when needed, then `gh pr checkout N --repo OneBusAway/maglev --branch pr-N` inside that checkout. GitHub CLI handles same-repo and fork PR checkout/push configuration inside the independent PR Bench checkout, avoiding repository-config coupling between PR Benches.
 
 After applying start/completion, the package verifies checkout availability, branch existence, current branch, checkout HEAD, tmux session, and the tmux `pi` window. Verification failures are reported as partial or unexpected local state instead of silently claiming a clean start.
 

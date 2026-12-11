@@ -64,9 +64,10 @@ test("buildWorkspaceContext allows explicit target PR outside a PR Bench", () =>
 	assert.equal(context.artifacts.targetReportsDir, "/var/lib/maglev-maintainer/benches/pr-2000/reports");
 });
 
-test("buildWorkspaceContext honors OBA_WORKSPACE for Maglev source", () => {
-	const context = buildWorkspaceContext({}, { ...paths, obaWorkspace: "/custom/oba" });
-	assert.equal(context.maglevCheckout.path, "/custom/oba/maglev");
+test("buildWorkspaceContext ignores obsolete workspace placement", () => {
+	const supplied = { ...paths, obaWorkspace: "/custom/oba" };
+	const context = buildWorkspaceContext({}, supplied);
+	assert.equal(context.maglevCheckout.path, "/var/lib/maglev-maintainer/checkouts/maglev");
 });
 
 test("generated scripts use the configured shared root, independently of Bench", () => {

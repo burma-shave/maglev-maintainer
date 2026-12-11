@@ -20,9 +20,8 @@ export const WorkspaceContextParamsSchema = Type.Object({
 
 export const MaglevCheckoutParamsSchema = Type.Object({
 	apply: Type.Optional(Type.Boolean({ description: "Clone a missing checkout. Defaults to false/dry-run. Existing checkouts are never updated or switched." })),
-	path: Type.Optional(Type.String({ minLength: 1, description: "Checkout root. Defaults to OBA_WORKSPACE/maglev or maintainer-root/checkouts/maglev." })),
 	ref: Type.Optional(Type.String({ minLength: 1, description: "Branch, tag, full ref, or commit SHA. New clones use detached HEAD for explicit refs; existing HEAD must already match. Omit to clone the remote default branch or preserve an existing checkout." })),
-});
+}, { additionalProperties: false });
 
 export const CompanionRepoNameSchema = Type.Union([
 	Type.Literal("wayfinder"),

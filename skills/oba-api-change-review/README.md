@@ -42,7 +42,10 @@ Client/spec/Java checks resolve companion repos through `maglev_companion_repos_
 /var/lib/maglev-maintainer/companion-repos
 ```
 
-Set `$OBA_WORKSPACE` only when you intentionally want to use another directory.
+Locations derive from the configured maintainer root. `$OBA_WORKSPACE` does not
+override companion placement; existing external repositories remain untouched.
+Missing companions are created through the shared checkout manager with shallow
+cloning and verified repository-local group sharing.
 
 Reference-only repos (`wayfinder`, `js-sdk`, `onebusaway-ios`, `onebusaway-android`, `onebusaway-application-modules` / `oba-java`) may be cloned or fast-forwarded when clean on `main`/`master`. Editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Any resolver warnings or notes should be included as caveats in review reports.
 

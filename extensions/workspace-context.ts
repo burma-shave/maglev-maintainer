@@ -1,7 +1,7 @@
 import { isAbsolute, join, relative, sep } from "node:path";
 import { REPO } from "./constants.ts";
 import { DISPLAY_NAME, PACKAGE_NAME, ROOT_ENV_VAR, INFO_COMMAND, STATUS_COMMAND, TRIAGE_AGENT } from "./identity.ts";
-import { maglevCheckoutPath } from "./maglev-checkout.ts";
+import { Storage } from "./storage.ts";
 import { validBenchId, type BenchDefinition } from "./bench-registry.ts";
 
 export interface WorkspaceContextInput {
@@ -19,7 +19,6 @@ export interface WorkspaceContextPaths {
 	benchStateDir: string;
 	checkoutDir: string;
 	companionReposDir: string;
-	obaWorkspace?: string;
 }
 
 function firstRelativeSegment(base: string, path: string): string | undefined {
@@ -35,6 +34,7 @@ function prFromBenchSegment(segment?: string): number | undefined {
 }
 
 export function buildWorkspaceContext(input: WorkspaceContextInput, paths: WorkspaceContextPaths) {
+	const storage = new Storage(paths.maintainerRoot);
 	const cwd = input.cwd;
 	const currentSegment = cwd ? firstRelativeSegment(paths.checkoutDir, cwd) : undefined;
 	const definitions = input.benchDefinitions ?? [];
@@ -92,7 +92,7 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, paths: Works
 			targetReportsDir: targetBenchStateDir ? join(targetBenchStateDir, "reports") : undefined,
 		},
 		maglevCheckout: {
-			path: maglevCheckoutPath({ checkoutDir: paths.checkoutDir, obaWorkspace: paths.obaWorkspace }),
+			path: join(storage.checkoutRoot, "maglev"),
 			resolverTool: "maglev_checkout",
 		},
 		companionRepos: {

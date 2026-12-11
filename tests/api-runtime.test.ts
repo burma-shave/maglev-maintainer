@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { manageRuntime, runtimeIdentity, waitForRuntime, probeReady, type RuntimeDeps } from "../extensions/api-runtime.ts";
+import { executeCheckout } from "../extensions/checkout-core.ts";
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 	const root = await mkdtemp(join(tmpdir(), "mpr-runtime-"));
@@ -51,7 +52,28 @@ test("Maglev start generates isolated config and stop preserves data by default"
 });
 
 test("legacy pins source and uses internal MySQL and separate persistent volumes", async (t) => {
-	const { deps, calls } = await fixture(t);
+	const { deps, root, calls } = await fixture(t);
+	const source = join(root, "source");
+	async function git(args: string[]) {
+		const result = await executeCheckout("git", args);
+		assert.equal(result.ok, true, result.stderr);
+		return result.stdout.trim();
+	}
+	await git(["init", "--initial-branch=main", source]);
+	await git(["-C", source, "config", "user.name", "Test"]);
+	await git(["-C", source, "config", "user.email", "test@example.com"]);
+	await writeFile(join(source, "tracked"), "pinned");
+	await git(["-C", source, "add", "."]);
+	await git(["-C", source, "commit", "-m", "initial"]);
+	await git(["-C", source, "tag", "v2.7.1"]);
+	deps.run = async (args) => {
+		calls.push(args);
+		if (args[0] !== "git") return "";
+		const mapped = args.slice(1).map((arg) => arg === "https://github.com/OneBusAway/onebusaway-application-modules.git" ? `file://${source}` : arg);
+		const result = await git(mapped);
+		if (args[1] === "clone") await git(["-C", args.at(-1)!, "config", "remote.origin.url", "https://github.com/OneBusAway/onebusaway-application-modules.git"]);
+		return result;
+	};
 	const plan = await manageRuntime("start", { implementation: "legacy" }, deps);
 	assert.equal(plan.version, "2.7.1");
 	assert.match(plan.sourcePath, /oba-2\.7\.1$/);
@@ -59,11 +81,36 @@ test("legacy pins source and uses internal MySQL and separate persistent volumes
 	const result = await manageRuntime("start", { implementation: "legacy", apply: true }, deps);
 	assert.equal(calls[0]?.[0], "git");
 	assert.ok(calls[0]?.includes("v2.7.1"));
+	assert.ok(calls[0]?.includes("core.sharedRepository=group"));
+	assert.equal(await git(["-C", result.sourcePath, "config", "--local", "--get", "core.sharedRepository"]), "group");
+	assert.equal(await git(["-C", result.sourcePath, "rev-parse", "HEAD"]), await git(["-C", source, "rev-parse", "v2.7.1"]));
+	assert.equal(await git(["-C", result.sourcePath, "rev-parse", "--is-shallow-repository"]), "true");
+	calls.length = 0;
+	await manageRuntime("start", { implementation: "legacy", apply: true }, deps);
+	assert.equal(calls.some((args) => args[1] === "clone"), false);
 	const compose = JSON.parse(await readFile(result.composePath, "utf8"));
 	assert.equal(compose.services.oba_database.ports, undefined);
 	assert.equal(compose.services.oba_app.container_name, undefined);
 	assert.deepEqual(compose.services.oba_app.ports, ["127.0.0.1:8080:8080"]);
 	assert.ok(compose.volumes["oba-bundle"]);
+});
+
+test("legacy plans/status never create sources and creation failures precede compose/build", async (t) => {
+	const { deps, root, calls } = await fixture(t);
+	let creations = 0;
+	deps.checkoutManager = { checkoutLegacySource: async (version, options) => {
+		creations++;
+		assert.equal(options?.apply, true);
+		return { path: join(root, "runtimes", "source", `oba-${version}`), url: "unused", outcome: "refused", ok: false, ready: false, errors: ["injected clone failure"] };
+	} };
+	await manageRuntime("start", { implementation: "legacy" }, deps);
+	await manageRuntime("status", { implementation: "legacy" }, deps);
+	assert.equal(creations, 0);
+	assert.deepEqual(await readdir(root), ["checkout"]);
+	await assert.rejects(manageRuntime("start", { implementation: "legacy", apply: true }, deps), /injected clone failure/);
+	assert.equal(creations, 1);
+	assert.deepEqual(calls, []);
+	assert.deepEqual(await readdir(join(root, "runtimes", "legacy")), []);
 });
 
 test("identity rejects ambiguous targets and isolates checkout projects", async (t) => {

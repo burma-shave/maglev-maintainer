@@ -23,6 +23,10 @@ function bench(overrides: Partial<GeneralBenchState> = {}): GeneralBenchState {
 function recordingDeps(localBranch = false) {
 	const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
 	return { calls, deps: {
+		checkoutManager: { checkoutBench: async (id: string) => {
+			calls.push({ cmd: "manager", args: ["checkoutBench", id] });
+			return { path: `/var/lib/maglev-maintainer/checkouts/${id}`, url: "https://github.com/OneBusAway/maglev.git", outcome: "created" as const, ok: true, ready: true, errors: [] };
+		} },
 		commandSucceeds: async (cmd: string, args: string[]) => localBranch && cmd === "git" && args[0] === "show-ref",
 		runText: async (cmd: string, args: string[], cwd?: string) => {
 			calls.push({ cmd, args, cwd });
@@ -318,7 +322,12 @@ test("shared executor uses real Git for default/topic branches and new-branch cr
 		const deps={
 			commandSucceeds:async(cmd,args,cwd)=>{if(cmd==='tmux')return true; try{await exec(cmd,args,{cwd});return true;}catch{return false;}},
 			runText:async(cmd,args,cwd)=>{
-				if(cmd==='gh'){await exec('git',['clone',${JSON.stringify(source.root)},args.at(-1)]);return '';}
+				if(cmd==='gh'){
+					const destination=args[3];
+					await exec('git',['clone',...args.slice(5),'--',${JSON.stringify(source.root)},destination]);
+					await exec('git',['-C',destination,'config','remote.origin.url','https://github.com/OneBusAway/maglev.git']);
+					return '';
+				}
 				if(cmd==='tmux'){if(args[0]==='new-session')launches++;return args[0]==='list-windows'?'pi\\n':'';}
 				return (await exec(cmd,args,{cwd})).stdout;
 			}
@@ -327,12 +336,24 @@ test("shared executor uses real Git for default/topic branches and new-branch cr
 			const target=branchBenchDefinition(branch,branch==='new-work'?'origin/main':undefined);
 			const plan=planBenchStart({target},{apply:true});
 			await executeBenchStart({plan},deps);
+			assert.equal((await exec('git',['config','--local','--get','core.sharedRepository'],{cwd:plan.benchPath})).stdout.trim(),'group');
 			assert.equal((await verifyBenchStart({plan},deps)).ok,true);
 			const current=(await exec('git',['branch','--show-current'],{cwd:plan.benchPath})).stdout.trim(); assert.equal(current,branch);
 			if(branch==='new-work') await assert.rejects(()=>exec('git',['rev-parse','@{upstream}'],{cwd:plan.benchPath}));
 			else assert.equal((await exec('git',['rev-parse','--abbrev-ref','@{upstream}'],{cwd:plan.benchPath})).stdout.trim(),'origin/'+branch);
 		}
-		assert.equal(launches,3); console.log('ok');`;
+		assert.equal(launches,3);
+		const failedTarget=branchBenchDefinition('recoverable','origin/missing-base');
+		const failedPlan=planBenchStart({target:failedTarget},{apply:true});
+		await assert.rejects(()=>executeBenchStart({plan:failedPlan},deps), /Failed to create branch/);
+		assert.equal((await exec('git',['config','--local','--get','core.sharedRepository'],{cwd:failedPlan.benchPath})).stdout.trim(),'group');
+		assert.equal(launches,3);
+		const recoveredTarget=branchBenchDefinition('recoverable','origin/main');
+		const existingBench={...recoveredTarget,benchPath:failedPlan.benchPath,sessionName:recoveredTarget.id,checkoutExists:true,branchExists:false,worktreeRegistered:false,tmuxExists:false,dirty:false,dirtyStatus:'clean',commitSafety:'safe',freshness:'unknown',warnings:[]};
+		const recovery=planBenchStart({target:recoveredTarget,existingBench},{apply:true});
+		await executeBenchStart({plan:recovery,existingBench},deps);
+		assert.equal((await exec('git',['branch','--show-current'],{cwd:failedPlan.benchPath})).stdout.trim(),'recoverable');
+		assert.equal(launches,4); console.log('ok');`;
 	const result = await exec(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, MAGLEV_MAINTAINER_ROOT: root } });
 	assert.equal(result.stdout.trim(), "ok");
 });

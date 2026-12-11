@@ -15,6 +15,11 @@ function recordingDeps(head = "abc123") {
 	const events: string[] = [];
 	const commands: Array<{ cmd: string; args: string[] }> = [];
 	const deps: BenchStartExecutionDeps = {
+		checkoutManager: { checkoutBench: async (id, options) => {
+			assert.equal(options?.apply, true);
+			events.push("manager checkoutBench");
+			return { path: `/var/lib/maglev-maintainer/checkouts/${id}`, url: "https://github.com/OneBusAway/maglev.git", outcome: "created", ok: true, ready: true, errors: [] };
+		} },
 		commandSucceeds: async () => false,
 		runText: async (cmd, args) => {
 			commands.push({ cmd, args });
@@ -80,7 +85,7 @@ test("context persistence does not run after failed checkout head verification",
 	const plan = planBenchStart({ pr }, { apply: true, context });
 	const { deps, events } = recordingDeps("different");
 	await assert.rejects(() => executeBenchStart({ pr, plan }, deps), /does not match snapshot head/);
-	assert.deepEqual(events, ["gh repo", "gh pr", "git rev-parse"]);
+	assert.deepEqual(events, ["manager checkoutBench", "gh pr", "git rev-parse"]);
 });
 
 test("failure to persist context prevents launching Pi and reports partial work", async () => {
@@ -94,7 +99,7 @@ test("failure to persist context prevents launching Pi and reports partial work"
 		assert.equal(err.executed.length, 2);
 		return true;
 	});
-	assert.deepEqual(events, ["gh repo", "gh pr", "git rev-parse"]);
+	assert.deepEqual(events, ["manager checkoutBench", "gh pr", "git rev-parse"]);
 });
 
 test("context is never written for dry-run, refused, or reused execution plans", async () => {

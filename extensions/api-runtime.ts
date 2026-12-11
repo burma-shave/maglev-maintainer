@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { atomicWriteJson, isNotFoundError } from "./utils.ts";
 import { validBenchId } from "./bench-registry.ts";
+import { CheckoutManager } from "./checkout-manager.ts";
+import { Storage } from "./storage.ts";
 
 const exec = promisify(execFile);
 export const LEGACY_ASSETS = fileURLToPath(new URL("../assets/legacy-oba/", import.meta.url));
@@ -33,6 +35,7 @@ export interface RuntimeManifest {
 	gtfsUrl: string;
 }
 export interface RuntimeDeps {
+	checkoutManager?: Pick<CheckoutManager, "checkoutLegacySource">;
 	root: string;
 	checkoutDir: string;
 	cwd: string;
@@ -154,7 +157,7 @@ export async function manageRuntime(action: "start" | "stop" | "status", params:
 	let config: Record<string, unknown> | undefined;
 	if (params.implementation === "legacy") {
 		version = (await readFile(join(LEGACY_ASSETS, "VERSION"), "utf8")).trim();
-		sourcePath = join(deps.root, "runtimes", "source", `oba-${version}`);
+		sourcePath = join(new Storage(deps.root).legacySourceRoot, `oba-${version}`);
 	} else {
 		sourcePath = await realpath(sourcePath);
 		await access(join(sourcePath, "Dockerfile"));
@@ -166,12 +169,12 @@ export async function manageRuntime(action: "start" | "stop" | "status", params:
 	if (!params.apply) return { ...result, sourcePath, version, plan };
 	await mkdir(identity.directory, { recursive: true });
 	if (params.implementation === "legacy") {
-		try { await access(join(sourcePath, ".git")); }
-		catch (error) {
-			if (!isNotFoundError(error)) throw error;
-			await mkdir(dirname(sourcePath), { recursive: true });
-			await run(["git", "clone", "--depth", "1", "--branch", `v${version}`, "https://github.com/OneBusAway/onebusaway-application-modules.git", sourcePath], identity.logPath, signal);
-		}
+		const manager = deps.checkoutManager ?? new CheckoutManager(new Storage(deps.root), { execute: async (command, args) => {
+			try { return { ok: true, stdout: await run([command, ...args], identity.logPath, signal), stderr: "" }; }
+			catch (error) { return { ok: false, stdout: "", stderr: String(error) }; }
+		} });
+		const checkout = await manager.checkoutLegacySource(version, { apply: true });
+		if (!checkout.ready || checkout.path !== sourcePath) throw new Error(`Could not prepare pinned legacy source ${sourcePath}: ${checkout.errors.join("; ") || "Unexpected checkout result"}`);
 	}
 	if (config) await atomicWriteJson(join(identity.directory, "config.json"), config);
 	await atomicWriteJson(identity.composePath, buildRuntimeCompose(manifest, identity.directory));

@@ -22,7 +22,8 @@ For **Maglev itself**, use the `maglev-checkout` skill and `maglev_checkout` too
 ## Rules
 
 - First call `maglev_workspace_context` to get the maintainer root and companion repo policy.
-- Then call `maglev_companion_repos_resolve` with the requested repos.
+- Then call `maglev_companion_repos_resolve` with the requested repos. Resolution authorizes creation of missing companions through the shared checkout manager (shallow clones with verified local group sharing).
+- Locations are `<maintainer-root>/companion-repos/<canonical-name>`; `$OBA_WORKSPACE` does not change placement and external repositories are untouched.
 - Do not call `/workspace/agentic/skills/lib/resolve-oba-repo.sh`.
 - Do not assume repos live under `/workspace`.
 - Include any returned `warning` or `note` anomalies in the calling review's caveats.
@@ -66,9 +67,9 @@ maglev.wiki
 Where:
 
 - **Class** is `reference-only` or `editable`.
-- **Source** is `maintainer-root` or `OBA_WORKSPACE`.
+- **Source** is `maintainer-root`.
 - **State** includes `cloned`, `updated`, `dirty`, or `ok` as applicable.
 - **Caveats** include all returned anomaly messages.
 
-5. If any repo has an `error` anomaly, stop the calling workflow until the maintainer fixes the checkout or changes the workspace override.
+5. If any repo has an `error` anomaly, stop the calling workflow until the maintainer addresses the reported checkout, filesystem-access, or Git-trust problem. Do not repair or replace it automatically.
 6. Otherwise return the resolved paths and caveats to the caller.

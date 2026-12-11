@@ -91,6 +91,7 @@ async function inspectLocalBench(target: BenchDefinition, tmuxSessions: TmuxSess
 	if (checkoutExists) {
 		try {
 			if ((await lstat(benchPath)).isSymbolicLink()) throw new Error("Checkout path is a symlink.");
+			if (await pathExists(join(benchPath, ".checkout-incomplete"))) throw new Error("Incomplete checkout publication preserved for inspection; automatic recovery refused.");
 			const topLevel = (await runText("git", ["rev-parse", "--show-toplevel"], benchPath)).trim();
 			if (await realpath(benchPath) !== await realpath(topLevel)) throw new Error("Path is not a git checkout root.");
 			if (!isMaglevOrigin(await runText("git", ["config", "--get", "remote.origin.url"], benchPath))) throw new Error("Checkout origin is not OneBusAway/maglev.");

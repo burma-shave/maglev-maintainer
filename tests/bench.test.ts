@@ -8,6 +8,13 @@ function recordingDeps(options: { head?: string; failCommand?: string; commandSu
 	return {
 		calls,
 		deps: {
+			checkoutManager: { checkoutBench: async (id: string, input: { apply?: boolean }) => {
+				assert.equal(input.apply, true);
+				const path = `/var/lib/maglev-maintainer/checkouts/${id}`;
+				calls.push({ cmd: "manager", args: ["checkoutBench", id] });
+				if (options.failCommand?.includes("clone")) throw new Error("injected clone failure");
+				return { path, url: "https://github.com/OneBusAway/maglev.git", outcome: "created" as const, ok: true, ready: true, errors: [] };
+			} },
 			commandSucceeds: async (cmd: string, args: string[], cwd?: string) => {
 				calls.push({ cmd, args, cwd });
 				return options.commandSucceeds?.(cmd, args, cwd) ?? false;
@@ -36,11 +43,25 @@ test("executePristineBenchStart clones a plain PR Bench and uses gh pr checkout"
 		"start tmux session pr-1416 with pi window",
 	]);
 	assert.deepEqual(calls.map((call) => [call.cmd, ...call.args]), [
-		["gh", "repo", "clone", "OneBusAway/maglev", "/var/lib/maglev-maintainer/checkouts/pr-1416"],
+		["manager", "checkoutBench", "pr-1416"],
 		["gh", "pr", "checkout", "1416", "--repo", "OneBusAway/maglev", "--branch", "pr-1416"],
 		["git", "rev-parse", "HEAD"],
 		["tmux", "new-session", "-d", "-s", "pr-1416", "-c", "/var/lib/maglev-maintainer/checkouts/pr-1416", "-n", "pi", "pi --name 'Review PR #1416'; exec ${SHELL:-/bin/bash} -l"],
 	]);
+});
+
+test("Bench propagates manager creation failure before setup or tmux", async () => {
+	const pr = makeSnapshotPr({ number: 1416, headOid: "abc123" });
+	const plan = planBenchStart({ pr }, { apply: true });
+	const { calls, deps } = recordingDeps();
+	deps.checkoutManager.checkoutBench = async () => ({ path: plan.benchPath, url: "https://github.com/OneBusAway/maglev.git", outcome: "refused", ok: false, ready: false, errors: ["Partial destination preserved for inspection"] });
+	await assert.rejects(executeBenchStart({ pr, plan }, deps), (error) => {
+		assert.ok(error instanceof BenchStartExecutionError);
+		assert.match(error.message, /Partial destination preserved/);
+		assert.deepEqual(error.executed, []);
+		return true;
+	});
+	assert.deepEqual(calls, []);
 });
 
 test("executeBenchStart recovers a partial checkout by checking out the PR and starting tmux", async () => {
@@ -228,7 +249,7 @@ test("executePristineBenchStart reports a partial checkout when gh checkout head
 		(err: unknown) => err instanceof BenchStartExecutionError && err.executed.length === 2,
 	);
 	assert.deepEqual(calls.map((call) => [call.cmd, ...call.args]), [
-		["gh", "repo", "clone", "OneBusAway/maglev", "/var/lib/maglev-maintainer/checkouts/pr-1416"],
+		["manager", "checkoutBench", "pr-1416"],
 		["gh", "pr", "checkout", "1416", "--repo", "OneBusAway/maglev", "--branch", "pr-1416"],
 		["git", "rev-parse", "HEAD"],
 	]);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { formatMaglevCheckout, maglevCheckoutPath, resolveMaglevCheckout } from "../extensions/maglev-checkout.ts";
+import { buildWorkspaceContext } from "../extensions/workspace-context.ts";
 
 const origin = "https://github.com/OneBusAway/maglev.git";
 function git(...args: string[]) { return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); }
@@ -45,9 +46,41 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 	return { root, source, calls, options, topic, path: maglevCheckoutPath(options) };
 }
 
-test("default paths honor maintainer root and OBA_WORKSPACE", () => {
+test("thin adapter delegates supported arguments and rejects destination overrides", async () => {
+	let called = false;
+	const options = { checkoutDir: "/isolated/checkouts", manager: { checkoutMaglev: async (input) => {
+		called = true;
+		assert.deepEqual(input, { apply: true, ref: "main" });
+		return { path: "/isolated/checkouts/maglev", ok: true, ready: false, cloned: false, warnings: [], errors: [] };
+	} } };
+	const result = await resolveMaglevCheckout({ apply: true, ref: "main" }, options);
+	assert.equal(called, true);
+	assert.equal(result.path, "/isolated/checkouts/maglev");
+	for (const key of ["path", "destination", "workingDirectory"]) {
+		await assert.rejects(resolveMaglevCheckout({ [key]: "/override" }, options), /Unsupported maglev_checkout argument/);
+	}
+});
+
+test("default path uses the conventional checkout directory", () => {
 	assert.equal(maglevCheckoutPath({ checkoutDir: "/root/checkouts" }), "/root/checkouts/maglev");
-	assert.equal(maglevCheckoutPath({ checkoutDir: "/root/checkouts", obaWorkspace: "/oba" }), "/oba/maglev");
+});
+
+test("context and resolver agree without provisioning or touching an external workspace", async (t) => {
+	const f = await fixture(t);
+	const external = join(f.root, "external");
+	await mkdir(external);
+	await writeFile(join(external, "keep"), "external work");
+	const previous = process.env.OBA_WORKSPACE;
+	process.env.OBA_WORKSPACE = external;
+	t.after(() => { if (previous === undefined) delete process.env.OBA_WORKSPACE; else process.env.OBA_WORKSPACE = previous; });
+	const context = buildWorkspaceContext({}, {
+		maintainerRoot: f.root, checkoutDir: f.options.checkoutDir,
+		stateDir: join(f.root, "state"), snapshotFile: "unused", decisionsFile: "unused",
+		benchStateDir: join(f.root, "benches"), companionReposDir: join(f.root, "companion-repos"),
+	});
+	assert.equal(context.maglevCheckout.path, (await resolveMaglevCheckout({}, f.options)).path);
+	assert.deepEqual((await readdir(f.root)).sort(), ["external", "source"]);
+	assert.equal(await readFile(join(external, "keep"), "utf8"), "external work");
 });
 
 test("missing checkout is a dry-run with no filesystem or Git mutations", async (t) => {
@@ -100,15 +133,15 @@ test("existing requested ref must already match HEAD", async (t) => {
 	assert.equal(git("-C", f.path, "branch", "--show-current"), "main");
 });
 
-test("wrong origins, non-repositories, and nested directories are refused", async (t) => {
+test("wrong origins and non-repositories at the conventional destination are refused", async (t) => {
 	const f = await fixture(t);
 	await resolveMaglevCheckout({ apply: true }, f.options);
-	const nested = join(f.path, "nested"); await mkdir(nested);
-	assert.equal((await resolveMaglevCheckout({ path: nested }, f.options)).ok, false);
 	git("-C", f.path, "config", "remote.origin.url", "https://github.com/other/maglev.git");
 	assert.equal((await resolveMaglevCheckout({}, f.options)).ok, false);
-	const empty = join(f.root, "empty"); await mkdir(empty);
-	assert.equal((await resolveMaglevCheckout({ path: empty, apply: true }, f.options)).ok, false);
+	await rm(f.path, { recursive: true });
+	await mkdir(f.path);
+	assert.equal((await resolveMaglevCheckout({ apply: true }, f.options)).ok, false);
+	assert.deepEqual(await readdir(f.path), []);
 });
 
 test("failed clone/ref fetch leaves no target or staging directory", async (t) => {

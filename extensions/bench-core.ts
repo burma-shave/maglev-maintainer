@@ -4,6 +4,7 @@ import { BENCH_CHECKOUTS_DIR } from "./paths.ts";
 import { prBenchDefinition, validateBenchDefinition, type BenchDefinition } from "./bench-registry.ts";
 import type { BenchDirtyFile, BenchDirtyStatus, BenchState, GeneralBenchState, SnapshotPR, TriageDecision, WorktreeInfo } from "./types.ts";
 import { shortOid } from "./utils.ts";
+import { CheckoutManager } from "./checkout-manager.ts";
 
 export function parseWorktrees(output: string): WorktreeInfo[] {
 	if (!output.trim()) return [];
@@ -181,6 +182,7 @@ export interface BenchStartPlan {
 }
 
 export interface BenchStartExecutionDeps {
+	checkoutManager?: Pick<CheckoutManager, "checkoutBench">;
 	writeContext?: (context: string) => Promise<string>;
 	runText: (cmd: string, args: string[], cwd?: string) => Promise<string>;
 	commandSucceeds: (cmd: string, args: string[], cwd?: string) => Promise<boolean>;
@@ -477,7 +479,20 @@ export async function executeBenchStart(input: BenchStartExecutionInput, deps: B
 			throw new BenchStartExecutionError(`Failed to ${label}: ${err instanceof Error ? err.message : String(err)}`, executed);
 		}
 	};
-	if (!checkoutExists) await run(`clone ${REPO} into ${plan.benchPath}`, "gh", ["repo", "clone", REPO, plan.benchPath]);
+	if (!checkoutExists) {
+		const label = `clone ${REPO} into ${plan.benchPath}`;
+		const manager = deps.checkoutManager ?? new CheckoutManager(undefined, { execute: async (command, args) => {
+			try { return { ok: true, stdout: await deps.runText(command, args), stderr: "" }; }
+			catch (error) { return { ok: false, stdout: "", stderr: String(error) }; }
+		} });
+		try {
+			const created = await manager.checkoutBench(plan.target.id, { apply: true });
+			if (!created.ready || created.path !== plan.benchPath) throw new Error(created.errors.join("; ") || "Checkout manager did not return the expected ready Bench path");
+			executed.push(label);
+		} catch (error) {
+			throw new BenchStartExecutionError(`Failed to ${label}: ${String(error)}`, executed);
+		}
+	}
 	if (needsCheckout) {
 		if (plan.target.pr) {
 			await run(`check out PR #${pr!.number} with gh pr checkout`, "gh", ["pr", "checkout", String(pr!.number), "--repo", REPO, "--branch", plan.branchName], plan.benchPath);

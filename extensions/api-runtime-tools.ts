@@ -34,7 +34,7 @@ export function registerApiRuntimeTools(pi: ExtensionAPI) {
 			label: `Maglev API Runtime ${action}`,
 			description: `${action === "status" ? "Inspect readiness and containers for" : `Plan or execute ${action} of`} a local Maglev or pinned legacy OBA Docker runtime. Isolated Compose projects, loopback ports, shared GTFS defaults.`,
 			promptSnippet: `${action} a Maglev or legacy OBA API runtime.`,
-			promptGuidelines: ["Use maglev_workspace_context first. Start/stop are dry-run by default; apply only on explicit user request. Show warnings before destructive volume removal. Status never starts containers. Services persist beyond the Pi session; stop explicitly."],
+			promptGuidelines: ["Use maglev_workspace_context first. maglev_api_runtime_start/stop are dry-run by default; apply only on explicit user request. Applied legacy start creates/inspects its pinned shallow shared source cache under maintainer-root/runtimes/source through the checkout manager. Plans/status do not create caches. Show warnings before destructive volume removal. Status never starts containers. Services persist beyond the Pi session; stop explicitly."],
 			parameters,
 			async execute(_id, params, signal, _onUpdate, ctx) {
 				const prBenchId = params.pr ? (await loadBenchDefinitions()).find((bench) => bench.pr === params.pr)?.id : undefined;

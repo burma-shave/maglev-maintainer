@@ -200,6 +200,26 @@ test("decision mutation contract documents record-only intent and truthful basis
 	}
 });
 
+test("standalone guidance uses the conventional location without destination overrides", async () => {
+	for (const file of ["README.md", "docs/design.md", "skills/maglev-checkout/SKILL.md"]) {
+		const text = await read(file);
+		assert.match(text, /checkouts\/maglev|storage-derived standalone path/);
+		assert.doesNotMatch(text, /Pass `path`|separate `path`|"path":"\/custom/);
+	}
+});
+
+test("companion/runtime guidance uses managed placement and retains authorization policy", async () => {
+	for (const file of ["README.md", "docs/design.md", "skills/maglev-companion-repos/SKILL.md", "skills/oba-api-change-review/README.md"]) {
+		const text = await read(file);
+		assert.doesNotMatch(text, /OBA_WORKSPACE` is an explicit override|Set `\$OBA_WORKSPACE`|or under `\$OBA_WORKSPACE`|changes the workspace override/);
+		assert.match(text, /checkout manager|checkout-manager|CheckoutManager/);
+	}
+	const runtime = await read("skills/maglev-legacy-api-runtime/SKILL.md");
+	assert.match(runtime, /runtimes\/source\/oba-<version>/);
+	assert.match(runtime, /Plans and status do not create source directories/);
+	assert.match(runtime, /apply: true.*explicitly requests/);
+});
+
 test("artifact placement and script execution guidance match current policy", async () => {
 	for (const path of ["skills/oba-api-change-review/SKILL.md", "skills/oba-api-pr-spec-review/SKILL.md", "skills/oba-api-change-review/README.md", "skills/maglev-artifacts/SKILL.md"]) {
 		const text = await read(path);
