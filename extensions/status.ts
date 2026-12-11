@@ -1,3 +1,4 @@
+import type { Storage } from "./storage.ts";
 import type { DecisionsFile, SnapshotFile } from "./types.ts";
 
 export interface MaintainerStatusDeps {
@@ -7,10 +8,7 @@ export interface MaintainerStatusDeps {
 	checkRoot: () => Promise<boolean>;
 	checkGh: () => Promise<boolean>;
 	checkTmux: () => Promise<boolean>;
-	rootDir: string;
-	snapshotFile: string;
-	decisionsFile: string;
-	checkoutDir: string;
+	storage: Storage;
 }
 
 export interface MaintainerStatus {
@@ -63,35 +61,35 @@ export async function getMaintainerStatus(deps: MaintainerStatusDeps): Promise<M
 
 	return {
 		root: {
-			path: deps.rootDir,
+			path: deps.storage.root,
 			ok: rootOk,
 		},
 		snapshot: snapshotResult.snapshot ? {
-			path: deps.snapshotFile,
+			path: deps.storage.snapshotFile,
 			ok: true,
 			fetchedAt: snapshotResult.snapshot.fetchedAt,
 			prCount: snapshotResult.snapshot.pullRequests.length,
 		} : {
-			path: deps.snapshotFile,
+			path: deps.storage.snapshotFile,
 			ok: false,
 			warning: snapshotResult.warning,
 		},
 		decisions: decisionsResult.result ? {
-			path: deps.decisionsFile,
+			path: deps.storage.decisionsFile,
 			ok: true,
 			count: decisionsResult.result.file.decisions.length,
 		} : {
-			path: deps.decisionsFile,
+			path: deps.storage.decisionsFile,
 			ok: false,
 			warning: decisionsResult.warning,
 		},
 		benches: benchesResult.result ? {
-			checkoutDir: deps.checkoutDir,
+			checkoutDir: deps.storage.checkoutRoot,
 			ok: true,
 			count: benchesResult.result.benches.length,
 			warning: benchesResult.result.snapshotWarning,
 		} : {
-			checkoutDir: deps.checkoutDir,
+			checkoutDir: deps.storage.checkoutRoot,
 			ok: false,
 			warning: benchesResult.warning,
 		},

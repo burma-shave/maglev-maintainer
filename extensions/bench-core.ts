@@ -1,7 +1,7 @@
-import { join, relative, resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { REPO, SNAPSHOT_STALE_AFTER_HOURS } from "./constants.ts";
-import { BENCH_CHECKOUTS_DIR } from "./paths.ts";
-import { prBenchDefinition, validateBenchDefinition, type BenchDefinition } from "./bench-registry.ts";
+import { STORAGE } from "./paths.ts";
+import { prBenchDefinition, validateBenchDefinition, validBenchId, type BenchDefinition } from "./bench-registry.ts";
 import type { BenchDirtyFile, BenchDirtyStatus, BenchState, GeneralBenchState, SnapshotPR, TriageDecision, WorktreeInfo } from "./types.ts";
 import { shortOid } from "./utils.ts";
 import { CheckoutManager } from "./checkout-manager.ts";
@@ -296,7 +296,7 @@ function isInsidePath(child: string, parent: string): boolean {
 }
 
 export function expectedBenchPath(pr: number): string {
-	return join(BENCH_CHECKOUTS_DIR, `pr-${pr}`);
+	return STORAGE.bench(`pr-${pr}`).checkout;
 }
 
 function acknowledgedFinding(severity: "warning", code: string, message: string, acknowledged: boolean): BenchStartFinding {
@@ -337,7 +337,9 @@ export function planBenchStart(input: BenchStartInput, options: BenchStartOption
 	const target = input.target ?? (prNumber ? prBenchDefinition(prNumber) : { id: "pr-?", repo: REPO, branchName: "pr-?" });
 	const branchName = target.branchName;
 	const sessionName = target.id;
-	const benchPath = join(BENCH_CHECKOUTS_DIR, target.id);
+	// Refused/missing targets have no managed destination; never resolve the
+	// display-only pr-? placeholder (or another invalid ID) as a resource.
+	const benchPath = validBenchId(target.id) ? STORAGE.bench(target.id).checkout : "";
 	const normalized = {
 		apply: options.apply ?? false,
 		context: options.context?.trim() ? options.context : undefined,
@@ -455,7 +457,7 @@ function assertStartInputs(pr: SnapshotPR | undefined, plan: BenchStartPlan, nee
 	if (plan.status !== "ready") throw new Error(`PR Bench start plan is ${plan.status}, not ready.`);
 	if (!plan.apply) throw new Error("PR Bench start plan is a dry run; execution requires apply.");
 	validateBenchDefinition(plan.target);
-	if (plan.branchName !== plan.target.branchName || plan.sessionName !== plan.target.id || plan.benchPath !== join(BENCH_CHECKOUTS_DIR, plan.target.id)) throw new Error("Bench start identity/path mismatch.");
+	if (plan.branchName !== plan.target.branchName || plan.sessionName !== plan.target.id || plan.benchPath !== STORAGE.bench(plan.target.id).checkout) throw new Error("Bench start identity/path mismatch.");
 	if (plan.target.pr && plan.target.pr !== pr?.number) throw new Error("PR association does not match requested PR.");
 	if (needsCheckout && plan.target.pr && !pr?.headOid) throw new Error("Snapshot PR is missing headOid.");
 }
@@ -481,7 +483,7 @@ export async function executeBenchStart(input: BenchStartExecutionInput, deps: B
 	};
 	if (!checkoutExists) {
 		const label = `clone ${REPO} into ${plan.benchPath}`;
-		const manager = deps.checkoutManager ?? new CheckoutManager(undefined, { execute: async (command, args) => {
+		const manager = deps.checkoutManager ?? new CheckoutManager(STORAGE, { execute: async (command, args) => {
 			try { return { ok: true, stdout: await deps.runText(command, args), stderr: "" }; }
 			catch (error) { return { ok: false, stdout: "", stderr: String(error) }; }
 		} });
@@ -614,7 +616,7 @@ export function planBenchReset(bench: BenchState | null, pr: SnapshotPR | undefi
 		if (bench.checkoutKind === "unknown") findings.push({ severity: "refusal", code: "invalid-checkout", message: `Bench path ${bench.benchPath ?? expectedBenchPath(bench.pr)} exists but is not a usable git checkout.` });
 		if (bench.branchName !== expectedBranch) findings.push({ severity: "refusal", code: "branch-name-mismatch", message: `Branch name ${bench.branchName} does not match expected ${expectedBranch}.` });
 		if (bench.benchPath) {
-			if (bench.benchPath !== join(BENCH_CHECKOUTS_DIR, id)) findings.push({ severity: "refusal", code: "bench-path-mismatch", message: `Bench path ${bench.benchPath} does not match Bench ${id}.` });
+			if (!validBenchId(id) || bench.benchPath !== STORAGE.bench(id).checkout) findings.push({ severity: "refusal", code: "bench-path-mismatch", message: `Bench path ${bench.benchPath} does not match Bench ${id}.` });
 			if (options.currentWorkingDirectory && isInsidePath(options.currentWorkingDirectory, bench.benchPath)) findings.push({ severity: "info", code: "current-directory", message: `Current working directory is inside PR Bench ${bench.benchPath}; reset may affect open files.` });
 		}
 		const dirty = dirtyResetFinding(bench, normalized.allowDirty);
@@ -722,7 +724,7 @@ export function planBenchClose(bench: GeneralBenchState | null, options: BenchCl
 		if (bench.sessionName !== id) findings.push({ severity: "refusal", code: "session-name-mismatch", message: `Tmux session name ${bench.sessionName} does not match expected ${id}.` });
 		if (bench.tmuxPath && bench.benchPath && resolve(bench.tmuxPath) !== resolve(bench.benchPath)) findings.push({ severity: "refusal", code: "tmux-path-mismatch", message: "Tmux session belongs to a different checkout." });
 		if (bench.benchPath) {
-			if (bench.benchPath !== join(BENCH_CHECKOUTS_DIR, id)) findings.push({ severity: "refusal", code: "bench-path-mismatch", message: `Bench path ${bench.benchPath} does not match Bench ${id}.` });
+			if (!validBenchId(id) || bench.benchPath !== STORAGE.bench(id).checkout) findings.push({ severity: "refusal", code: "bench-path-mismatch", message: `Bench path ${bench.benchPath} does not match Bench ${id}.` });
 			if (normalized.removeCheckout && options.currentWorkingDirectory && isInsidePath(options.currentWorkingDirectory, bench.benchPath)) findings.push({ severity: "refusal", code: "current-directory", message: `Refusing to remove the current working directory: ${bench.benchPath}.` });
 		}
 		if (normalized.removeCheckout && bench.checkoutKind === "unknown") findings.push({ severity: "refusal", code: "invalid-checkout", message: "Refusing to delete an unverified checkout." });

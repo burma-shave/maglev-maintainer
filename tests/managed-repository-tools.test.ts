@@ -25,6 +25,8 @@ test("isolated Pi loading exposes only checkout apply/ref and discovery/plans ne
 	});
 	const loaded = await loadExtensions([new URL("../extensions/index.ts", import.meta.url).pathname], temp);
 	assert.deepEqual(loaded.errors, []);
+	assert.equal(loaded.extensions.length, 1); // Explicit package only, no global/legacy loading.
+	await assert.rejects(lstat(root), { code: "ENOENT" });
 	const tools = loaded.extensions[0].tools;
 	const checkout = tools.get("maglev_checkout").definition;
 	assert.equal(checkout.namespace.name, "maglev");
@@ -40,6 +42,18 @@ test("isolated Pi loading exposes only checkout apply/ref and discovery/plans ne
 	const contextTool = tools.get("maglev_workspace_context").definition;
 	const context = await contextTool.execute("test", {}, undefined, undefined, { cwd: temp });
 	assert.equal(context.details.maglevCheckout.path, join(root, "checkouts", "maglev"));
+	assert.equal(context.details.artifacts.plansDir, join(root, "plans"));
+	assert.equal(context.details.artifacts.generatedScriptsDir, join(root, "scripts"));
+	assert.equal(context.details.artifacts.pendingContextDir, join(root, "pending-work", "context"));
+	assert.equal(context.details.artifacts.targetReportsDir, undefined);
+	assert.deepEqual(context.details.state.ownership[context.details.state.decisionsFile], ["maglev_pr_decisions"]);
+	const prContext = await contextTool.execute("test", { pr: 7 }, undefined, undefined, { cwd: temp });
+	assert.equal(prContext.details.benches.targetCheckoutPath, join(root, "checkouts", "pr-7"));
+	assert.equal(prContext.details.artifacts.targetReportsDir, join(root, "benches", "pr-7", "reports"));
+	const runtimeStatus = await tools.get("maglev_api_runtime_status").definition.execute("test", { implementation: "legacy" }, undefined, undefined, { cwd: temp });
+	assert.equal(runtimeStatus.details.status, "not-created");
+	assert.equal(runtimeStatus.details.manifestPath, context.details.runtimes.legacy.manifest);
+	assert.equal(tools.size, 29);
 	const plan = await checkout.execute("test", validate({}), undefined, undefined, { cwd: temp });
 	assert.equal(plan.details.outcome, "missing");
 	assert.equal(plan.details.ready, false);

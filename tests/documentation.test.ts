@@ -223,9 +223,14 @@ test("companion/runtime guidance uses managed placement and retains authorizatio
 test("artifact placement and script execution guidance match current policy", async () => {
 	for (const path of ["skills/oba-api-change-review/SKILL.md", "skills/oba-api-pr-spec-review/SKILL.md", "skills/oba-api-change-review/README.md", "skills/maglev-artifacts/SKILL.md"]) {
 		const text = await read(path);
-		assert.ok(text.includes("<maintainerRoot>/plans/"), `missing no-Bench destination in ${path}`);
+		assert.ok(text.includes("artifacts.plansDir"), `missing concrete no-Bench destination in ${path}`);
+		assert.doesNotMatch(text, /<maintainerRoot>\/plans\//);
 		assert.doesNotMatch(text, /(?:fall back to|use) `tmp\/oba-/);
 	}
+	const artifacts = await read("skills/maglev-artifacts/SKILL.md");
+	assert.match(artifacts, /state.ownership/);
+	assert.match(artifacts, /Respect an explicitly requested destination/);
+	assert.match(await read("skills/maglev-handoff-script/SKILL.md"), /returned `artifacts.generatedScriptsDir`/);
 	const doc = await read("README.md");
 	assert.match(doc, /writes immediately when the human runs it/);
 	assert.doesNotMatch(doc, /Preview is local-only and the default/);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename } from "node:path";
+import type { Storage } from "./storage.ts";
 import { withDecisionFileLock } from "./decision-lock.ts";
 import type { DecisionLockOptions } from "./decision-lock.ts";
 import { loadPendingWork } from "./pending-work-store.ts";
@@ -18,50 +18,50 @@ function references(doc: PendingWorkDocument, directory: string) {
 		...doc.activities.filter(mentions).map(a => `activity:${a.id}`),
 	];
 }
-async function safeDirectory(path: string, missingAllowed = false) {
-	try { const info = await lstat(path); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Expected real context directory, not a link: ${path}`); }
+async function safeDirectory(storage: Storage, path: string, missingAllowed = false) {
+	try { const info = await storage.fs.lstat(path); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Expected real context directory, not a link: ${path}`); }
 	catch (error) { if (!missingAllowed || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 }
-function contributionPath(root: string, id: string) {
-	if (!/^contribution-[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid contribution ID");
-	return join(resolve(root), id);
-}
-export async function createPendingContext(root: string, summary: string) {
+export async function createPendingContext(storage: Storage, summary: string) {
+	const root = storage.pendingContextDir;
+	const { mkdir, writeFile } = storage.fs;
 	if (typeof summary !== "string" || !summary.trim()) throw new Error("Contribution summary is required");
-	await safeDirectory(root, true);
+	await safeDirectory(storage, root, true);
 	await mkdir(root, { recursive: true });
-	const id = `contribution-${randomUUID()}`, path = contributionPath(root, id);
+	const id = `contribution-${randomUUID()}`, { directory: path, note: notePath } = storage.contribution(id);
 	await mkdir(path, { mode: 0o700 });
-	await writeFile(join(path, "contribution.md"), `${summary}\n`, { flag: "wx", mode: 0o600 });
-	return { id, path, notePath: join(path, "contribution.md"), instruction: "Leave targets, evidence, proposed changes, uncertainties and useful sources here. Parent reviews and accepts into canonical pending work; this directory alone is not an accepted proposal. Keep until explicitly safe to clean up." };
+	await writeFile(notePath, `${summary}\n`, { flag: "wx", mode: 0o600 });
+	return { id, path, notePath, instruction: "Leave targets, evidence, proposed changes, uncertainties and useful sources here. Parent reviews and accepts into canonical pending work; this directory alone is not an accepted proposal. Keep until explicitly safe to clean up." };
 }
-export async function listPendingContexts(root: string, file: string) {
-	await safeDirectory(root, true);
+export async function listPendingContexts(storage: Storage) {
+	const root = storage.pendingContextDir;
+	await safeDirectory(storage, root, true);
 	let names: string[];
-	try { names = await readdir(root); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
-	const doc = await loadPendingWork(file);
+	try { names = await storage.fs.readdir(root); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+	const doc = await loadPendingWork(storage.pendingWorkFile, storage.fs);
 	const result = [];
 	for (const id of names.sort()) {
-		const path = contributionPath(root, id);
-		await safeDirectory(path);
-		result.push({ id, path, notePath: join(path, "contribution.md"), references: references(doc, path) });
+		const { directory: path, note: notePath } = storage.contribution(id);
+		await safeDirectory(storage, path);
+		result.push({ id, path, notePath, references: references(doc, path) });
 	}
 	return result;
 }
-export async function cleanupPendingContext(root: string, file: string, input: { id: string; apply?: boolean; incorporated?: boolean; noUnresolvedOrUniqueEvidence?: boolean; explanation?: string }, options: DecisionLockOptions = {}) {
-	await safeDirectory(root);
-	const path = contributionPath(root, input.id);
-	await safeDirectory(path);
+export async function cleanupPendingContext(storage: Storage, input: { id: string; apply?: boolean; incorporated?: boolean; noUnresolvedOrUniqueEvidence?: boolean; explanation?: string }, options: DecisionLockOptions = {}) {
+	const file = storage.pendingWorkFile;
+	await safeDirectory(storage, storage.pendingContextDir);
+	const path = storage.contribution(input.id).directory;
+	await safeDirectory(storage, path);
 	// Lock reference inspection and deletion against canonical mutations. A parent
 	// must also coordinate child writers; external writers cannot be excluded.
 	return withDecisionFileLock(file, async () => {
-		const refs = references(await loadPendingWork(file), path);
+		const refs = references(await loadPendingWork(file, storage.fs), path);
 		const blockers = [...refs.map(ref => `Referenced by ${ref}`)];
 		if (!input.incorporated) blockers.push("Confirm useful material was incorporated or preserved elsewhere");
 		if (!input.noUnresolvedOrUniqueEvidence) blockers.push("Confirm no unresolved or uniquely useful evidence remains");
 		if (!input.explanation?.trim()) blockers.push("Explain why cleanup is safe");
 		if (input.apply && blockers.length) throw new Error(`Context cleanup refused: ${blockers.join("; ")}`);
-		if (input.apply) { options.signal?.throwIfAborted(); await rm(path, { recursive: true }); }
+		if (input.apply) { options.signal?.throwIfAborted(); await storage.fs.rm(path, { recursive: true }); }
 		return { path, references: refs, blockers, removed: Boolean(input.apply), explanation: input.explanation };
-	}, options);
+	}, { ...options, fs: storage.fs });
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { nativeFilesystem } from "../extensions/storage-filesystem.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -78,6 +79,31 @@ test("old or unknown lock ownership is not stolen; waiting cancellation preserve
 	await assert.rejects(waiting, { name: "AbortError" });
 	assert.equal(await readFile(`${file}.lock/owner.json`, "utf8"), owner);
 });
+test("interrupted writes and rename failures preserve state and remove exclusive mode-0600 temporary files", async t => {
+	const { file, root } = await fixture(t);
+	await createPendingProposal(file, input);
+	const original = await readFile(file, "utf8");
+	for (const stage of ["write", "rename", "cancel"]) {
+		const controller = new AbortController();
+		let observed = false;
+		const fs = { ...nativeFilesystem,
+			writeFile: (async (path, data, options) => {
+				assert.deepEqual(options, { flag: "wx", mode: 0o600 });
+				await nativeFilesystem.writeFile(path, data, options);
+				assert.equal((await nativeFilesystem.stat(path)).mode & 0o777, 0o600);
+				observed = true;
+				if (stage === "write") throw new Error("interrupted write");
+				if (stage === "cancel") controller.abort();
+			}) as typeof nativeFilesystem.writeFile,
+			rename: (async () => { throw new Error("interrupted rename"); }) as typeof nativeFilesystem.rename,
+		};
+		await assert.rejects(createPendingProposal(file, input, { fs, signal: controller.signal }), stage === "cancel" ? { name: "AbortError" } : /interrupted/);
+		assert.equal(observed, true);
+		assert.equal(await readFile(file, "utf8"), original);
+		assert.deepEqual(await readdir(join(root, "state")), ["pending-work.json"]);
+	}
+});
+
 test("replacement lock ownership refuses release", async t => {
 	const { file } = await fixture(t);
 	await assert.rejects(mutatePendingWork(file, async () => { await writeFile(`${file}.lock/owner.json`, JSON.stringify({ token: "replacement" })); throw new Error("stop before commit"); }), /owner changed.*refusing release/);

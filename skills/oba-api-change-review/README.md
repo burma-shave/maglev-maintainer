@@ -25,7 +25,7 @@ Generated reports and handoffs should prefer `artifacts.targetReportsDir`, norma
 
 For an unassociated branch Bench, pass `benchId` or use detected current Bench
 context and use its returned `artifacts.targetReportsDir`. PR association preserves
-that directory. With no applicable Bench, use `<maintainerRoot>/plans/` for saved
+that directory. With no applicable Bench, use returned `artifacts.plansDir` for saved
 reports/handoffs. Follow `maglev-artifacts`, respect explicit output destinations, and do
 not default to checkout-local `tmp/` or start a Bench solely for storage.
 

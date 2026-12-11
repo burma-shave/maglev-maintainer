@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Storage } from "../extensions/storage.ts";
 import { test } from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 	await writeFile(join(cwd, "Dockerfile"), "FROM scratch\n");
 	await writeFile(join(cwd, "config.example.json"), JSON.stringify({ "gtfs-rt-feeds": [{ id: "example" }] }));
 	const calls: string[][] = [];
-	const deps: RuntimeDeps = { root, checkoutDir: join(root, "checkouts"), cwd, run: async (args) => { calls.push(args); return ""; }, probe: async () => true };
+	const deps: RuntimeDeps = { storage: new Storage(root), cwd, run: async (args) => { calls.push(args); return ""; }, probe: async () => true };
 	return { root, cwd, calls, deps };
 }
 
@@ -25,6 +26,33 @@ test("start planning is non-mutating and executes no commands", async (t) => {
 	assert.equal(result.baseUrl, "http://127.0.0.1:4000");
 	assert.deepEqual(calls, []);
 	assert.deepEqual(await readdir(root), ["checkout"]);
+});
+
+test("external runtime sources do not redefine managed outputs or subprocess paths", async (t) => {
+	const { deps, cwd, calls, root } = await fixture(t);
+	// Source is explicitly outside the selected managed root.
+	const storage = new Storage(join(root, "managed", "missing"));
+	deps.storage = storage;
+	const params = { implementation: "maglev" as const, workingDirectory: cwd };
+	const sourceBefore = await readFile(join(cwd, "config.example.json"), "utf8");
+	const planned = await manageRuntime("start", params, deps);
+	assert.equal(planned.sourcePath, cwd);
+	assert.deepEqual(await readdir(root), ["checkout"]);
+	const result = await manageRuntime("start", { ...params, apply: true }, deps);
+	const identity = runtimeIdentity(params, deps);
+	assert.equal(result.directory, identity.directory);
+	assert.ok(result.directory.startsWith(storage.runtimeDir + "/"));
+	const manifest = JSON.parse(await readFile(identity.manifestPath, "utf8"));
+	const compose = JSON.parse(await readFile(identity.composePath, "utf8"));
+	assert.equal(manifest.sourcePath, cwd);
+	assert.equal(compose.services.maglev.build.context, cwd);
+	assert.deepEqual(compose.services.maglev.volumes, [`${identity.configPath}:/app/config.json:ro`, "maglev-data:/app/data"]);
+	assert.deepEqual(calls[0], ["docker", "compose", "--project-name", identity.project, "-f", identity.composePath, "up", "--build", "-d"]);
+	assert.equal(await readFile(join(cwd, "config.example.json"), "utf8"), sourceBefore);
+	assert.deepEqual((await readdir(cwd)).sort(), ["Dockerfile", "config.example.json"]);
+	const before = await readdir(identity.directory);
+	await manageRuntime("status", params, deps);
+	assert.deepEqual(await readdir(identity.directory), before);
 });
 
 test("Maglev start generates isolated config and stop preserves data by default", async (t) => {
@@ -118,7 +146,7 @@ test("identity rejects ambiguous targets and isolates checkout projects", async 
 	assert.throws(() => runtimeIdentity({ implementation: "legacy", pr: 1 }, deps), /Legacy/);
 	assert.throws(() => runtimeIdentity({ implementation: "maglev", pr: 1, workingDirectory: "/x" }, deps), /not both/);
 	assert.notEqual(runtimeIdentity({ implementation: "maglev", pr: 1 }, deps).project, runtimeIdentity({ implementation: "maglev", pr: 2 }, deps).project);
-	assert.notEqual(runtimeIdentity({ implementation: "legacy" }, deps).project, runtimeIdentity({ implementation: "legacy" }, { ...deps, root: "/different-root" }).project);
+	assert.notEqual(runtimeIdentity({ implementation: "legacy" }, deps).project, runtimeIdentity({ implementation: "legacy" }, { ...deps, storage: new Storage("/different-root") }).project);
 	await assert.rejects(manageRuntime("start", { implementation: "maglev", port: 1.5 }, deps), /port/);
 	await assert.rejects(manageRuntime("start", { implementation: "legacy", gtfsUrl: "file:///etc/passwd" }, deps), /HTTP/);
 });
@@ -142,7 +170,7 @@ test("status/stop missing runtimes do not start or write; saved settings cannot 
 test("readiness waits for loaded agencies, times out and supports cancellation", async () => {
 	let clock = 0;
 	let probes = 0;
-	const deps: RuntimeDeps = { root: "/unused", checkoutDir: "/unused", cwd: "/unused", now: () => clock, sleep: async (ms) => { clock += ms; }, probe: async () => ++probes > 1 };
+	const deps: RuntimeDeps = { storage: new Storage("/unused"), cwd: "/unused", now: () => clock, sleep: async (ms) => { clock += ms; }, probe: async () => ++probes > 1 };
 	await waitForRuntime("http://example", 10, deps);
 	assert.equal(probes, 2);
 	deps.probe = async () => false;

@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readFile, rmdir, unlink } from "node:fs/promises";
+import { nativeFilesystem, type StorageFilesystem } from "./storage-filesystem.ts";
+import { lockPaths } from "./storage-layout.ts";
 import { hostname } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+export type LockFilesystem = Pick<StorageFilesystem, "lstat" | "mkdir" | "open" | "readFile" | "rmdir" | "unlink">;
 export interface DecisionLockOptions {
+	fs?: LockFilesystem;
 	signal?: AbortSignal;
 	timeoutMs?: number;
 	pollMs?: number;
@@ -12,8 +15,8 @@ export interface DecisionLockOptions {
 
 // No age-based or PID-based stealing: orphan/unknown locks require offline manual recovery.
 export async function withDecisionFileLock<T>(decisionsFile: string, fn: () => Promise<T>, options: DecisionLockOptions = {}): Promise<T> {
-	const lockPath = `${resolve(decisionsFile)}.lock`;
-	const ownerPath = `${lockPath}/owner.json`;
+	const { lstat, mkdir, open, readFile, rmdir, unlink } = options.fs ?? nativeFilesystem;
+	const { directory: lockPath, owner: ownerPath } = lockPaths(decisionsFile);
 	const token = randomUUID();
 	const timeoutMs = options.timeoutMs ?? 10_000;
 	const pollMs = options.pollMs ?? 50;

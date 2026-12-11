@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import fs, { access, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
+import { nativeFilesystem } from "../extensions/storage-filesystem.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -90,7 +90,7 @@ test("cancellation while waiting leaves the other owner's lock untouched", async
 	const original = fs.mkdir;
 	let notify!: () => void;
 	const contended = new Promise<void>((resolve) => { notify = resolve; });
-	fs.mkdir = (async (...args: Parameters<typeof fs.mkdir>) => {
+	const injectedMkdir = (async (...args: Parameters<typeof fs.mkdir>) => {
 		try {
 			return await original(...args);
 		} catch (error) {
@@ -98,16 +98,10 @@ test("cancellation while waiting leaves the other owner's lock untouched", async
 			throw error;
 		}
 	}) as typeof fs.mkdir;
-	syncBuiltinESMExports();
-	try {
-		const pending = withDecisionFileLock(file, async () => assert.fail("must not enter"), { signal: controller.signal });
-		await contended;
-		controller.abort();
-		await assert.rejects(pending, { name: "AbortError" });
-	} finally {
-		fs.mkdir = original;
-		syncBuiltinESMExports();
-	}
+	const pending = withDecisionFileLock(file, async () => assert.fail("must not enter"), { signal: controller.signal, fs: { ...nativeFilesystem, mkdir: injectedMkdir } });
+	await contended;
+	controller.abort();
+	await assert.rejects(pending, { name: "AbortError" });
 	assert.equal(await readFile(join(lock, "owner.json"), "utf8"), "other owner");
 });
 
@@ -141,7 +135,7 @@ test("read/write failures and cancellation before writing release owned locks", 
 test("partial metadata setup failure cleans up the acquired directory", async (t) => {
 	const { file, lock } = await fixture(t);
 	const original = fs.open;
-	fs.open = (async (...args: Parameters<typeof fs.open>) => {
+	const injectedOpen = (async (...args: Parameters<typeof fs.open>) => {
 		const handle = await original(...args);
 		const write = handle.writeFile.bind(handle);
 		handle.writeFile = async (...writeArgs: Parameters<typeof handle.writeFile>) => {
@@ -150,13 +144,7 @@ test("partial metadata setup failure cleans up the acquired directory", async (t
 		};
 		return handle;
 	}) as typeof fs.open;
-	syncBuiltinESMExports();
-	try {
-		await assert.rejects(withDecisionFileLock(file, async () => assert.fail("must not enter")), /fixture metadata failure/);
-	} finally {
-		fs.open = original;
-		syncBuiltinESMExports();
-	}
+	await assert.rejects(withDecisionFileLock(file, async () => assert.fail("must not enter"), { fs: { ...nativeFilesystem, open: injectedOpen } }), /fixture metadata failure/);
 	await assert.rejects(access(lock), { code: "ENOENT" });
 	await withDecisionFileLock(file, async () => {});
 });

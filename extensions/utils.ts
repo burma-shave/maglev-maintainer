@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { nativeFilesystem, type StorageFilesystem } from "./storage-filesystem.ts";
+import { temporarySibling } from "./storage-layout.ts";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
 
@@ -52,11 +53,11 @@ export async function commandSucceeds(cmd: string, args: string[], cwd?: string)
 	}
 }
 
-export async function atomicWriteJson(path: string, value: unknown): Promise<void> {
-	await mkdir(dirname(path), { recursive: true });
-	const tmp = `${path}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
-	await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-	await rename(tmp, path);
+export async function atomicWriteJson(path: string, value: unknown, fs: Pick<StorageFilesystem, "mkdir" | "writeFile" | "rename"> = nativeFilesystem): Promise<void> {
+	await fs.mkdir(dirname(path), { recursive: true });
+	const tmp = temporarySibling(path, `${process.pid}.${Date.now()}.${randomUUID()}`);
+	await fs.writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+	await fs.rename(tmp, path);
 }
 
 export function isNotFoundError(err: unknown): boolean {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { formatMaglevCheckout, maglevCheckoutPath, resolveMaglevCheckout } from "../extensions/maglev-checkout.ts";
 import { buildWorkspaceContext } from "../extensions/workspace-context.ts";
+import { Storage } from "../extensions/storage.ts";
 
 const origin = "https://github.com/OneBusAway/maglev.git";
 function git(...args: string[]) { return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); }
@@ -26,6 +27,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 	git("-C", source, "checkout", "main");
 	const calls: string[][] = [];
 	const options = {
+		storage: new Storage(root),
 		checkoutDir: join(root, "checkouts"),
 		runGit: async (args: string[]) => {
 			calls.push(args);
@@ -48,7 +50,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 
 test("thin adapter delegates supported arguments and rejects destination overrides", async () => {
 	let called = false;
-	const options = { checkoutDir: "/isolated/checkouts", manager: { checkoutMaglev: async (input) => {
+	const options = { storage: new Storage("/isolated"), manager: { checkoutMaglev: async (input) => {
 		called = true;
 		assert.deepEqual(input, { apply: true, ref: "main" });
 		return { path: "/isolated/checkouts/maglev", ok: true, ready: false, cloned: false, warnings: [], errors: [] };
@@ -62,7 +64,7 @@ test("thin adapter delegates supported arguments and rejects destination overrid
 });
 
 test("default path uses the conventional checkout directory", () => {
-	assert.equal(maglevCheckoutPath({ checkoutDir: "/root/checkouts" }), "/root/checkouts/maglev");
+	assert.equal(maglevCheckoutPath({ storage: new Storage("/root") }), "/root/checkouts/maglev");
 });
 
 test("context and resolver agree without provisioning or touching an external workspace", async (t) => {
@@ -73,11 +75,7 @@ test("context and resolver agree without provisioning or touching an external wo
 	const previous = process.env.OBA_WORKSPACE;
 	process.env.OBA_WORKSPACE = external;
 	t.after(() => { if (previous === undefined) delete process.env.OBA_WORKSPACE; else process.env.OBA_WORKSPACE = previous; });
-	const context = buildWorkspaceContext({}, {
-		maintainerRoot: f.root, checkoutDir: f.options.checkoutDir,
-		stateDir: join(f.root, "state"), snapshotFile: "unused", decisionsFile: "unused",
-		benchStateDir: join(f.root, "benches"), companionReposDir: join(f.root, "companion-repos"),
-	});
+	const context = buildWorkspaceContext({}, f.options.storage);
 	assert.equal(context.maglevCheckout.path, (await resolveMaglevCheckout({}, f.options)).path);
 	assert.deepEqual((await readdir(f.root)).sort(), ["external", "source"]);
 	assert.equal(await readFile(join(external, "keep"), "utf8"), "external work");

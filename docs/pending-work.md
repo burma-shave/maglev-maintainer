@@ -97,6 +97,22 @@ required:
 }
 ```
 
+## Filesystem mechanics versus domain ownership
+
+Storage owns the canonical location and `storage-layout.ts` supplies lock and
+temporary-sibling paths. `storage-filesystem.ts` supplies root-free native I/O;
+`PendingStoreOptions.fs` injects the required subset, including lock mechanics.
+The pending-work store still owns validation, local edit tokens, history,
+complete locked transactions, stale manual-edit detection, exclusive `wx`
+mode-0600 temporary creation, atomic rename and temporary cleanup. It deliberately
+does not delegate this protocol to the weaker generic `atomicWriteJson` helper.
+Filesystem access alone grants no publication or cleanup authorization.
+
+`tests/pending-work-store.test.ts` verifies independent cross-process updates,
+stale edits, malformed documents, cancellation, injected interrupted writes and
+rename failures, temporary modes and cleanup. Tests operate only on isolated
+fixtures; external editors racing the final rename remain outside the guarantee.
+
 ## Local storage safety
 
 Mutations hold `state/pending-work.json.lock` across read, validation, change,

@@ -17,8 +17,9 @@ OS root access: do not add `sudo`, request tokens, or change authentication.
 ## Resolve and place
 
 1. Call `maglev_workspace_context` first. Use
-   `artifacts.generatedScriptsDir`, or `<maintainerRoot>/scripts` if the running
-   extension predates that field. Respect configured roots; do not hard-code
+   returned `artifacts.generatedScriptsDir`. If discovery lacks that field,
+   report the missing capability rather than reconstructing a managed path.
+   Respect configured roots; do not hard-code
    `/home/pi/scripts`, `/workspace`, or a Bench checkout.
 2. Keep generated scripts in that directory, outside source checkouts and
    per-Bench artifacts so Bench cleanup cannot remove them. The package's own

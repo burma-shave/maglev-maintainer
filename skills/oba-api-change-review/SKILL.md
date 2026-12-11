@@ -192,7 +192,7 @@ Skip this report-file step if `--output` was not given; the prospective PR draft
 
 If `--output <path>` was given, write the exact report content from step 7 to `<path>` verbatim (no truncation or reformatting), creating parent directories if needed.
 
-If `--output` was given with no path, follow `../maglev-artifacts/SKILL.md` and use the `maglev_workspace_context` result. Use `<artifacts.targetReportsDir>/oba-api-change-review-<slug>-<timestamp>.md` for the applicable PR or branch Bench; an associated branch Bench keeps its original reports path. With no applicable Bench, use `<maintainerRoot>/plans/oba-api-change-review-<slug>-<timestamp>.md`. Do not default to checkout-local `tmp/` or start a Bench merely to store a report. Preserve an explicitly requested output destination, subject to repository instructions.
+If `--output` was given with no path, follow `../maglev-artifacts/SKILL.md` and use the `maglev_workspace_context` result. Use `<artifacts.targetReportsDir>/oba-api-change-review-<slug>-<timestamp>.md` for the applicable PR or branch Bench; an associated branch Bench keeps its original reports path. With no applicable Bench, use `<artifacts.plansDir>/oba-api-change-review-<slug>-<timestamp>.md`. Do not default to checkout-local `tmp/` or start a Bench merely to store a report. Preserve an explicitly requested output destination, subject to repository instructions.
 
 Create the chosen parent directory before writing.
 

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, appendFile, realpath, access } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -36,8 +35,7 @@ export interface RuntimeManifest {
 }
 export interface RuntimeDeps {
 	checkoutManager?: Pick<CheckoutManager, "checkoutLegacySource">;
-	root: string;
-	checkoutDir: string;
+	storage: Storage;
 	cwd: string;
 	/** Resolved PR association; identity/path remains the original Bench ID. */
 	prBenchId?: string;
@@ -55,19 +53,19 @@ export function runtimeIdentity(params: RuntimeParams, deps: RuntimeDeps) {
 	if (params.implementation === "legacy" && (params.pr || params.benchId || params.workingDirectory)) throw new Error("Legacy uses the pinned packaged version, not a PR checkout");
 	const benchId = params.benchId ?? (params.pr ? deps.prBenchId ?? `pr-${params.pr}` : undefined);
 	if (benchId && !validBenchId(benchId)) throw new Error("Invalid resolved Bench ID");
-	const sourcePath = params.implementation === "legacy" ? "" : resolve(benchId ? join(deps.checkoutDir, benchId) : params.workingDirectory ?? deps.cwd);
+	const sourcePath = params.implementation === "legacy" ? "" : resolve(benchId ? deps.storage.bench(benchId).checkout : params.workingDirectory ?? deps.cwd);
 	const id = params.implementation === "legacy" ? "legacy" : `maglev-${createHash("sha256").update(sourcePath).digest("hex").slice(0, 12)}`;
-	const directory = join(deps.root, "runtimes", id);
-	const rootId = createHash("sha256").update(resolve(deps.root)).digest("hex").slice(0, 8);
-	return { sourcePath, directory, manifestPath: join(directory, "runtime.json"), composePath: join(directory, "compose.json"), logPath: join(directory, "runtime.log"), project: `mpr-${rootId}-${id}` };
+	const paths = deps.storage.runtime(id);
+	const rootId = createHash("sha256").update(deps.storage.root).digest("hex").slice(0, 8);
+	return { sourcePath, directory: paths.directory, manifestPath: paths.manifest, composePath: paths.compose, configPath: paths.config, logPath: paths.log, project: `mpr-${rootId}-${id}` };
 }
 
-export function buildRuntimeCompose(manifest: RuntimeManifest, directory: string) {
+export function buildRuntimeCompose(manifest: RuntimeManifest, configPath: string) {
 	if (manifest.implementation === "maglev") return {
 		services: { maglev: {
 			build: { context: manifest.sourcePath, dockerfile: "Dockerfile" },
 			ports: [`127.0.0.1:${manifest.port}:4000`],
-			volumes: [`${join(directory, "config.json")}:/app/config.json:ro`, "maglev-data:/app/data"],
+			volumes: [`${configPath}:/app/config.json:ro`, "maglev-data:/app/data"],
 			environment: { TZ: "UTC" },
 		} }, volumes: { "maglev-data": {} },
 	};
@@ -109,6 +107,7 @@ export async function waitForRuntime(url: string, seconds: number, deps: Runtime
 
 export async function manageRuntime(action: "start" | "stop" | "status", params: RuntimeParams, deps: RuntimeDeps, signal?: AbortSignal) {
 	const identity = runtimeIdentity(params, deps);
+	const { mkdir, readFile, appendFile, realpath, access } = deps.storage.fs;
 	let saved: RuntimeManifest | undefined;
 	try { saved = JSON.parse(await readFile(identity.manifestPath, "utf8")); }
 	catch (error) { if (!isNotFoundError(error)) throw error; }
@@ -157,7 +156,7 @@ export async function manageRuntime(action: "start" | "stop" | "status", params:
 	let config: Record<string, unknown> | undefined;
 	if (params.implementation === "legacy") {
 		version = (await readFile(join(LEGACY_ASSETS, "VERSION"), "utf8")).trim();
-		sourcePath = join(new Storage(deps.root).legacySourceRoot, `oba-${version}`);
+		sourcePath = deps.storage.legacySource(version);
 	} else {
 		sourcePath = await realpath(sourcePath);
 		await access(join(sourcePath, "Dockerfile"));
@@ -169,16 +168,16 @@ export async function manageRuntime(action: "start" | "stop" | "status", params:
 	if (!params.apply) return { ...result, sourcePath, version, plan };
 	await mkdir(identity.directory, { recursive: true });
 	if (params.implementation === "legacy") {
-		const manager = deps.checkoutManager ?? new CheckoutManager(new Storage(deps.root), { execute: async (command, args) => {
+		const manager = deps.checkoutManager ?? new CheckoutManager(deps.storage, { execute: async (command, args) => {
 			try { return { ok: true, stdout: await run([command, ...args], identity.logPath, signal), stderr: "" }; }
 			catch (error) { return { ok: false, stdout: "", stderr: String(error) }; }
 		} });
 		const checkout = await manager.checkoutLegacySource(version, { apply: true });
 		if (!checkout.ready || checkout.path !== sourcePath) throw new Error(`Could not prepare pinned legacy source ${sourcePath}: ${checkout.errors.join("; ") || "Unexpected checkout result"}`);
 	}
-	if (config) await atomicWriteJson(join(identity.directory, "config.json"), config);
-	await atomicWriteJson(identity.composePath, buildRuntimeCompose(manifest, identity.directory));
-	await atomicWriteJson(identity.manifestPath, manifest);
+	if (config) await atomicWriteJson(identity.configPath, config, deps.storage.fs);
+	await atomicWriteJson(identity.composePath, buildRuntimeCompose(manifest, identity.configPath), deps.storage.fs);
+	await atomicWriteJson(identity.manifestPath, manifest, deps.storage.fs);
 	await compose("up", "--build", "-d");
 	try { await waitForRuntime(readyUrl, timeout, deps, signal); }
 	catch (error) { throw new Error(`${(error as Error).message}. Containers were left for inspection; use status or stop. Logs: docker compose --project-name ${identity.project} -f ${identity.composePath} logs --tail 100. Build log: ${identity.logPath}`, { cause: error }); }

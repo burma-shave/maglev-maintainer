@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Storage } from "../extensions/storage.ts";
 import { getMaintainerStatus } from "../extensions/status.ts";
 import { makeDecision, makeDecisionsFile, makeSnapshotFile, makeSnapshotPr } from "../testdata/fixtures.ts";
 
@@ -16,10 +17,7 @@ test("getMaintainerStatus returns structured ok status", async () => {
 		checkRoot: async () => true,
 		checkGh: async () => true,
 		checkTmux: async () => true,
-		rootDir: "/var/lib/maglev-maintainer",
-		snapshotFile: "/var/lib/maglev-maintainer/state/github-snapshot.json",
-		decisionsFile: "/var/lib/maglev-maintainer/state/decisions.json",
-		checkoutDir: "/var/lib/maglev-maintainer/checkouts",
+		storage: new Storage("/var/lib/maglev-maintainer"),
 	});
 
 	assert.deepEqual(status, {
@@ -57,10 +55,7 @@ test("getMaintainerStatus reports missing snapshot, bench warning, and failed ch
 		checkRoot: async () => false,
 		checkGh: async () => false,
 		checkTmux: async () => false,
-		rootDir: "/var/lib/maglev-maintainer",
-		snapshotFile: "/var/lib/maglev-maintainer/state/github-snapshot.json",
-		decisionsFile: "/var/lib/maglev-maintainer/state/decisions.json",
-		checkoutDir: "/var/lib/maglev-maintainer/checkouts",
+		storage: new Storage("/var/lib/maglev-maintainer"),
 	});
 
 	assert.equal(status.root.ok, false);
@@ -80,10 +75,7 @@ test("getMaintainerStatus catches decision and bench errors", async () => {
 		checkRoot: async () => true,
 		checkGh: async () => true,
 		checkTmux: async () => true,
-		rootDir: "/var/lib/maglev-maintainer",
-		snapshotFile: "/var/lib/maglev-maintainer/state/github-snapshot.json",
-		decisionsFile: "/var/lib/maglev-maintainer/state/decisions.json",
-		checkoutDir: "/var/lib/maglev-maintainer/checkouts",
+		storage: new Storage("/var/lib/maglev-maintainer"),
 	});
 
 	assert.deepEqual(status.decisions, {

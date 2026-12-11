@@ -1,6 +1,5 @@
 import { DISPLAY_NAME, INFO_COMMAND, STATUS_COMMAND } from "./identity.ts";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
-import { join } from "node:path";
 import { formatMaglevCheckout, resolveMaglevCheckout } from "./maglev-checkout.ts";
 import { registerPendingWorkTools } from "./pending-work-tools.ts";
 import { registerApiRuntimeTools } from "./api-runtime-tools.ts";
@@ -13,7 +12,7 @@ import { deleteDecision, getDecision, listDecisions, saveDecision } from "./deci
 import { refreshMetadata } from "./github.ts";
 import { buildQueueModel, formatQueueReportLines, queueCounts } from "./queue-core.ts";
 import { CompanionReposParamsSchema, DecisionsParamsSchema, LoadMetadataParamsSchema, MaglevCheckoutParamsSchema, NeedsInferenceParamsSchema, RefreshMetadataParamsSchema, ReviewJsonClearParamsSchema, ReviewJsonListParamsSchema, ReviewJsonLoadParamsSchema, ReviewJsonParamsSchema, SnapshotStalenessParamsSchema, StateQueryParamsSchema, WorkspaceContextParamsSchema } from "./schemas.ts";
-import { BENCH_CHECKOUTS_DIR, BENCH_STATE_DIR, COMPANION_REPOS_DIR, DECISIONS_FILE, MAINTAINER_ROOT, PENDING_WORK_FILE, SNAPSHOT_FILE, STATE_DIR } from "./paths.ts";
+import { STORAGE, DECISIONS_FILE, PENDING_WORK_FILE, SNAPSHOT_FILE } from "./paths.ts";
 import { loadDecisions, loadSnapshot, loadSnapshotOptional, writeDecisions } from "./state.ts";
 import { writeReviewJson } from "./review-json.ts";
 import { parseReviewJsonCommandArgs, clearReviewJsonArtifact, formatReviewJsonArtifactLine, listReviewJsonArtifacts, loadReviewJsonArtifact, type LoadedReviewJsonArtifact } from "./review-json-store.ts";
@@ -134,13 +133,10 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 				loadSnapshotOptional,
 				loadDecisions,
 				listBenches: () => collectAllBenchStates(),
-				checkRoot: () => commandSucceeds("test", ["-w", MAINTAINER_ROOT]),
+				checkRoot: async () => { try { await STORAGE.fs.access(STORAGE.root, 2); return true; } catch { return false; } },
 				checkGh: () => commandSucceeds("gh", ["auth", "status"]),
 				checkTmux: () => commandSucceeds("tmux", ["-V"]),
-				rootDir: MAINTAINER_ROOT,
-				snapshotFile: SNAPSHOT_FILE,
-				decisionsFile: DECISIONS_FILE,
-				checkoutDir: BENCH_CHECKOUTS_DIR,
+				storage: STORAGE,
 			});
 			const level = status.root.ok && status.snapshot.ok && status.decisions.ok && status.gh.ok && status.tmux.ok ? "info" : "warning";
 			ctx.ui.notify(formatMaintainerStatus(status), level);
@@ -227,15 +223,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		],
 		parameters: WorkspaceContextParamsSchema,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const context = buildWorkspaceContext({ pr: params.pr, benchId: params.benchId, benchDefinitions: await loadBenchDefinitions(), cwd: ctx?.cwd ?? process.cwd() }, {
-				maintainerRoot: MAINTAINER_ROOT,
-				stateDir: STATE_DIR,
-				snapshotFile: SNAPSHOT_FILE,
-				decisionsFile: DECISIONS_FILE,
-				benchStateDir: BENCH_STATE_DIR,
-				checkoutDir: BENCH_CHECKOUTS_DIR,
-				companionReposDir: COMPANION_REPOS_DIR,
-			});
+			const context = buildWorkspaceContext({ pr: params.pr, benchId: params.benchId, benchDefinitions: await loadBenchDefinitions(), cwd: ctx?.cwd ?? process.cwd() }, STORAGE);
 			return toolResult(formatWorkspaceContext(context), context);
 		},
 	});
@@ -252,8 +240,8 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		],
 		parameters: MaglevCheckoutParamsSchema,
 		async execute(_toolCallId, params) {
-			const result = await withFileMutationQueue(join(BENCH_CHECKOUTS_DIR, "maglev"), () => resolveMaglevCheckout(params, {
-				checkoutDir: BENCH_CHECKOUTS_DIR,
+			const result = await withFileMutationQueue(STORAGE.maglevPath, () => resolveMaglevCheckout(params, {
+				storage: STORAGE,
 			}));
 			return { ...toolResult(formatMaglevCheckout(result), result), isError: !result.ok };
 		},
@@ -273,7 +261,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		parameters: CompanionReposParamsSchema,
 		async execute(_toolCallId, params) {
 			const result = await resolveCompanionRepos(params, {
-				companionReposDir: COMPANION_REPOS_DIR,
+				storage: STORAGE,
 			});
 			return toolResult(formatCompanionReposReport(result), result);
 		},
@@ -304,7 +292,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		async execute(_toolCallId, params, signal) {
 			const snapshot = await refreshMetadata(params, {
 				runJson: (cmd, args) => runJson(cmd, args, signal),
-				writeSnapshot: (value) => atomicWriteJson(SNAPSHOT_FILE, value),
+				writeSnapshot: (value) => atomicWriteJson(STORAGE.snapshotFile, value, STORAGE.fs),
 			});
 			const needsSummary = computeNeedsInference(snapshot, (await loadDecisions()).file.decisions);
 			const lines = [

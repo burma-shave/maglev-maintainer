@@ -1,17 +1,16 @@
-import { dirname, join, resolve } from "node:path";
 import { CheckoutManager } from "./checkout-manager.ts";
 import { Storage } from "./storage.ts";
 import type { ExecutionResult } from "./checkout-core.ts";
 
 export interface MaglevCheckoutInput { apply?: boolean; ref?: string }
 export interface MaglevCheckoutOptions {
-	checkoutDir: string;
+	storage: Storage;
 	runGit?: (args: string[]) => Promise<ExecutionResult>;
 	manager?: Pick<CheckoutManager, "checkoutMaglev">;
 }
 
-export function maglevCheckoutPath(options: Pick<MaglevCheckoutOptions, "checkoutDir">): string {
-	return resolve(join(options.checkoutDir, "maglev"));
+export function maglevCheckoutPath(options: Pick<MaglevCheckoutOptions, "storage">): string {
+	return options.storage.maglevPath;
 }
 
 export function isMaglevOrigin(url: string): boolean {
@@ -23,7 +22,7 @@ export async function resolveMaglevCheckout(input: MaglevCheckoutInput, options:
 	for (const key of Object.keys(input)) {
 		if (!["apply", "ref"].includes(key)) throw new Error(`Unsupported maglev_checkout argument: ${key}`);
 	}
-	const manager = options.manager ?? new CheckoutManager(new Storage(dirname(options.checkoutDir)),
+	const manager = options.manager ?? new CheckoutManager(options.storage,
 		options.runGit ? { execute: (_command, args) => options.runGit!(args) } : {});
 	return manager.checkoutMaglev(input);
 }

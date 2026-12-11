@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Storage } from "../extensions/storage.ts";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +34,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
 		if (args[2] === "pull" || args[2] === "fetch") return { ok: true, stdout: "", stderr: "" };
 		return executeCheckout("git", args);
 	};
-	return { root, source, calls, runGit, git, options: { companionReposDir: join(root, "companion-repos") } };
+	return { root, source, calls, runGit, git, options: { storage: new Storage(root), companionReposDir: join(root, "companion-repos") } };
 }
 
 test("companion resolution creates shallow shared checkouts and retains clean reference updates", async (t) => {
@@ -95,7 +96,7 @@ test("companion caller authorizes creation; post-resolution update conditions re
 	] as const) {
 		const calls: string[][] = [];
 		let authorized = false;
-		const result = await resolveCompanionRepos({ repos: [scenario.name] }, { companionReposDir: "/isolated/companion-repos" }, {
+		const result = await resolveCompanionRepos({ repos: [scenario.name] }, { storage: new Storage("/isolated") }, {
 			checkoutManager: { checkoutCompanionRepo: async (name, options) => {
 				assert.equal(name, scenario.name);
 				authorized = options?.apply === true;
@@ -116,7 +117,7 @@ test("companion caller authorizes creation; post-resolution update conditions re
 });
 
 test("creation failures stop companion updates and report the manager error", async () => {
-	const result = await resolveCompanionRepos({ repos: ["js-sdk"] }, { companionReposDir: "/isolated/companion-repos" }, {
+	const result = await resolveCompanionRepos({ repos: ["js-sdk"] }, { storage: new Storage("/isolated") }, {
 		checkoutManager: { checkoutCompanionRepo: async () => ({ path: "/isolated/companion-repos/js-sdk", url: "unused", outcome: "refused", ok: false, ready: false, errors: ["configuration denied"] }) },
 		runGit: async () => { throw new Error("must not update an unavailable checkout"); },
 	});

@@ -73,6 +73,17 @@ The subsequent skill naming cleanup replaces the following directories and
 Reload Pi and update explicit skill paths/invocations. Workflow behavior and
 metadata tool names are unchanged.
 
+## Filesystem boundary
+
+Storage provides one configured managed layout without changing existing disk
+locations. Explicit runtime source checkouts and packaged resources are inputs,
+not additional managed roots; generated runtime config, manifests and logs stay
+under the selected root. Git/Docker retain their own I/O, with managed destinations
+and configuration paths supplied by Storage. This is not a sandbox for subprocesses,
+agent shell tools or human-executed scripts. Explicit user-requested artifact or
+script output destinations remain supported. See `docs/design.md` for mechanics,
+domain-policy ownership and the external-input boundary.
+
 ## Resources
 
 - Extension: `extensions/index.ts`
@@ -136,7 +147,7 @@ Bench lifecycle is implemented directly in the package, not through legacy
 `prrs-*` scripts. Generated privileged handoff scripts live outside package source
 under the configured maintainer root.
 
-`maglev_workspace_context` exposes the package's maintainer-root paths, current/target PR Bench conventions, artifact directories, companion repo root, and deterministic tool capability names as JSON so package skills can avoid hard-coded `/workspace` assumptions. Context and storage path discovery are read-only, including before the root has been provisioned. Checkout creation delegates through the shared manager/storage/core APIs described in [managed repositories](docs/managed-repositories.md).
+`maglev_workspace_context` exposes the package's maintainer-root paths, current/target PR Bench conventions, artifact directories, companion repo root, and deterministic tool capability names as JSON so package skills can avoid hard-coded `/workspace` assumptions. `artifacts.plansDir` provides the general working-document home; `state.ownership` identifies canonical documents' mutating tools rather than authorizing direct edits. Context and storage path discovery are read-only, including before the root has been provisioned. Checkout creation delegates through the shared manager/storage/core APIs described in [managed repositories](docs/managed-repositories.md).
 
 `maglev_checkout` resolves Maglev itself at `<maintainer-root>/checkouts/maglev`. Its only arguments are `apply` and `ref`; destination overrides are rejected and `$OBA_WORKSPACE` no longer changes placement. External workspace repositories are left untouched. Missing checkouts are planned by default; `apply: true` clones the remote default branch, or checks out an explicit branch/tag/SHA (`ref`) at detached HEAD in a new clone. Existing checkouts are validated and inspected without fetching, updating, switching, or resetting; a supplied ref must already resolve locally to HEAD. Dirty work is preserved. Results include `ready`, revision, branch, dirty state, and warnings. `ok: true` with `ready: false` is a plan only. Failed clones clean up only their temporary staging directory. This tool does not create a PR Bench or start services. The workspace context exposes its path and capability name; use the `maglev-checkout` skill for the safe workflow.
 
@@ -465,7 +476,10 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/tool-namespace.ts` — stable `maglev` tool grouping metadata, independent of package branding.
 - `extensions/constants.ts` — repo names, schema versions, bucket constants, snapshot staleness threshold, and login sets.
 - `extensions/paths.ts` — the shared maintainer root path plus all root-relative state, checkout, bench, and pending-work paths.
-- `extensions/storage.ts` — injectable, read-only storage paths and explicitly authorized parent-directory provisioning.
+- `extensions/storage.ts` — single-root facade with pure named state, repository, Bench, evidence, runtime, scripts, and plans locations; injectable filesystem and explicit repository-parent provisioning. Existing disk locations are unchanged.
+- `extensions/storage-layout.ts` — root-free resource/child validation and staging, lock, temporary-sibling, context, and incomplete-marker path recipes; lexical containment is not a symlink sandbox.
+- `extensions/storage-filesystem.ts` — root-free native adapter and injectable `StorageFilesystem` mechanics, including identity's synchronous packaged manifest read. Domain modules retain authorization, transaction, validation, preservation, and cleanup policy.
+- `extensions/paths.ts` — compatibility exports projected from the production Storage instance, not independent child-root configuration.
 - `extensions/checkout-core.ts` — root-independent staged cloning, local sharing verification, checkout inspection, exclusive publication, and cleanup.
 - `extensions/checkout-manager.ts` — conventional destinations and clone policy shared by standalone, Bench, companion, and pinned legacy creation.
 - `extensions/companion-definitions.ts` — shared known companion URLs, canonical names, aliases, and reference/editable policy.
@@ -616,7 +630,7 @@ for cancellation, failure, and safe manual orphan recovery.
 
 Working reports and handoffs use `artifacts.targetReportsDir` for the selected PR
 or branch Bench (association preserves its original directory). With no applicable
-Bench, use `<maintainerRoot>/plans/`, not checkout-local `tmp/`. Explicit user
+Bench, use returned `artifacts.plansDir`, not checkout-local `tmp/`. Explicit user
 output paths take precedence, subject to repository instructions. Canonical state,
 review JSON, and runtime artifacts remain tool-owned.
 

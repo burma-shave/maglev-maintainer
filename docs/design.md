@@ -35,10 +35,41 @@ Planning and status do not provision source directories. Runtime execution owns
 cancellation/logging and the later build/readiness lifecycle, not the manager.
 
 Creation follows `workflow/tool → CheckoutManager → Storage + checkoutCore`.
-`extensions/storage.ts` reuses `resolveMaintainerRoot()` and exposes read-only
-`root`, `checkoutRoot`, `companionRepoRoot`, and `legacySourceRoot` properties.
-Only explicit `ensureDirectory(parent)` provisions managed parent directories;
-it never creates the final repository destination.
+`extensions/storage.ts` is the configured-root facade: it reuses
+`resolveMaintainerRoot()` and accepts an injectable `StorageFilesystem` as `fs`.
+Its pure layout covers state documents, checkouts, Bench metadata/reports,
+companions, pending contribution evidence, runtimes/sources, scripts, and plans.
+`bench`, `benchContext`, `companion`, `legacySource`, `contribution`, and `runtime`
+resolve named resources; canonical companion aliases remain workflow policy.
+All locations retain the existing disk layout. Construction and resolution do
+not provision even a missing root. `paths.ts` exports projections of the
+production Storage instance rather than another layout implementation.
+
+`extensions/storage-layout.ts` owns root-independent lexical containment and
+auxiliary path recipes: `scopedChild`, `lockPaths`, `temporarySibling`,
+`checkoutStagingPrefix`, `stagedCheckout`, `incompleteCheckoutMarker`, and
+`benchContextPath`. Resource identities reject invalid names; scoped children
+allow nested relative artifact paths but reject absolute substitutions and
+escaping traversal. This is not symlink security or a filesystem sandbox;
+existing domain lstat/realpath refusals must remain in place.
+
+`extensions/storage-filesystem.ts` provides the root-free `nativeFilesystem`
+adapter and narrow `StorageFilesystem` interface. It preserves native errors,
+exclusive creation flags, modes, metadata and file handles. Identity's synchronous
+packaged-manifest read uses this adapter, avoiding an identity/Storage import
+cycle. Consumers can inject a subset of mechanics without selecting a root.
+Production consumers use the shared Storage instance or root-free injectable
+filesystem interfaces. Workspace context is a read-only projection of that
+layout, including `artifacts.plansDir`, scripts, pending evidence, stable target
+Bench reports, legacy runtime files and selected-Bench runtime identity paths.
+No target reports directory is invented for a general request. `state.ownership`
+maps canonical document paths to their owning mutating tools; exposing a path
+does not authorize editing it as an ordinary working artifact.
+
+Only explicit `ensureDirectory(parent)` provisions managed repository parents;
+it never creates the final repository destination. Layout and native mechanics
+do not own authorization, locking protocols, validation, history, preservation,
+or cleanup eligibility. Those policies remain in their domain modules.
 
 `extensions/checkout-manager.ts` provides `checkoutMaglev(options)`,
 `checkoutBench(benchId, options)`, `checkoutCompanionRepo(nameOrUrl, options)`, and
@@ -68,6 +99,49 @@ fetched, switched, reset, or configured by the manager/core. Standalone ref
 selection is bounded to new-clone preparation; Bench PR/branch selection, registry,
 sessions, companion reference fast-forwards/wiki freshness, and runtime build/start
 remain workflow-owned. Each workflow retains its own creation authorization.
+
+## External inputs and subprocess boundaries
+
+Runtime `workingDirectory` is an explicit source input, potentially outside the
+managed root; package assets remain with the package. Neither redefines Storage.
+Source/package reads use the filesystem interface while runtime manifests,
+Compose/config files and logs use `storage.runtime(id)` destinations. Compose's
+build context may be external; its generated config bind-mount path is managed.
+Plans and status do not provision files or append runtime logs.
+
+Git and Docker retain their own I/O. CheckoutManager supplies storage-derived
+managed clone destinations; checkout-core supplies staging paths through pure
+layout helpers. Bench Git commands use resolved checkout paths; Docker Compose
+commands use the resolved managed manifest/config paths and project identity.
+This boundary does not intercept subprocess internals, Docker volumes, agent
+shell tools or human-executed handoff scripts. Explicit user-selected script
+output destinations remain supported without becoming another managed root.
+`tests/api-runtime.test.ts` verifies external source/generated output separation
+with mocked service execution, not live Docker or cross-user permissions.
+
+## Filesystem architecture guardrails
+
+`tests/storage-boundary.test.ts` recursively scans production extension sources.
+Only `storage-filesystem.ts` may import/re-export/require/dynamically import bare
+or `node:` filesystem modules. Only storage-owned layout modules may contain
+focused conventional-directory and auxiliary-file recipes. Fixtures exercise
+both bypasses and permitted use. Layout contract tests provide stronger semantic
+coverage of operational/discovery parity across configured roots.
+
+The shell check rejects straightforward literal filesystem command invocations,
+command arrays, shell payloads and simple redirection forms. It permits intended
+Git, GitHub CLI, Docker and tmux execution. Review of `utils.ts`, checkout-core,
+Bench execution, runtime execution and their callers found those adapters use
+argument arrays; status root writability now uses filesystem access rather than
+shell `test`. Pi startup's quoted shell command launches Pi and the operator's
+shell; it is not a filesystem bypass.
+
+These regex source checks are guardrails, not a TypeScript/shell parser or a
+sandbox. They can flag literal examples and cannot prove the absence of aliases,
+computed imports/commands, compound-shell tricks, obfuscated path recipes or
+third-party I/O. They do not inspect Git/Docker internals, Docker volumes, user
+shell tools, or human-executed handoff scripts. Changes to subprocess adapters
+still require manual review of destinations and authorization.
 
 ## Shared Bench model
 

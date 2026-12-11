@@ -216,7 +216,10 @@ the maintainer history/draft policies.
 ### Documents and privileged handoffs
 
 Follow `maglev-artifacts` for working artifacts: returned `artifacts.targetReportsDir`
-for PR or branch Bench reports; `<maintainerRoot>/plans/` when no Bench applies.
+for PR or branch Bench reports; returned `artifacts.plansDir` when no Bench applies.
+Use returned concrete destinations rather than reconstructing managed layout.
+Consult `state.ownership` for canonical documents and mutate them only through
+their owning tools.
 Respect explicitly requested destinations. Repository documentation intended for
 commit belongs in the repository. Do not default reports to checkout-local `tmp/`.
 

@@ -20,7 +20,11 @@ artifacts merely to make their layout more consistent.
 1. Call `maglev_workspace_context` first. Pass `pr` when the user supplies a
    PR number, or `benchId` for a supplied branch Bench ID (mutually exclusive).
    Otherwise use the returned current Bench context if it matches the subject.
-2. Use the returned maintainer root and artifact paths, not hard-coded workspace
+2. Use returned concrete artifact paths (`artifacts.plansDir`,
+   `artifacts.targetReportsDir`, `artifacts.generatedScriptsDir`, and
+   `artifacts.pendingContextDir`), not reconstructed root-relative recipes.
+   Use `state.ownership` to identify canonical documents' mutating tools; their
+   paths are not permission for direct editing. Do not hard-code workspace
    assumptions. The default root is `/var/lib/maglev-maintainer`, but it may
    be configured elsewhere.
 3. If a document is PR-specific and no PR can be established, ask for the PR
@@ -31,9 +35,9 @@ artifacts merely to make their layout more consistent.
 
 | Artifact | Location |
 | --- | --- |
-| General implementation/release plans, cross-PR design notes, long-lived maintainer planning | `<maintainerRoot>/plans/<topic>.md` |
+| General implementation/release plans, cross-PR design notes, long-lived maintainer planning | Returned `artifacts.plansDir`, with a descriptive `<topic>.md` filename |
 | PR- or branch-Bench-specific plans, review notes, investigation reports, test summaries, and handoffs | Returned `artifacts.targetReportsDir`; normally `<maintainerRoot>/benches/<bench-id>/reports/<topic>.md`. PR association preserves an existing branch Bench's ID/path. |
-| Reports or handoffs without an applicable Bench | `<maintainerRoot>/plans/<topic>.md`; never a default checkout-local `tmp/` fallback |
+| Reports or handoffs without an applicable Bench | Returned `artifacts.plansDir`; never a default checkout-local `tmp/` fallback |
 | Documentation explicitly intended for a repository commit | Follow that repository's documentation instructions and existing layout |
 | Canonical wiki specifications or approved wiki updates | Follow the relevant wiki skill and repository instructions |
 | Generated privileged handoff scripts | Returned `artifacts.generatedScriptsDir`; follow `../maglev-handoff-script/SKILL.md` for generation and validation, never execute merely because a script was generated |
@@ -44,7 +48,7 @@ artifacts merely to make their layout more consistent.
 The existing general release plan is:
 
 ```text
-<maintainerRoot>/plans/maglev-release-plan.md
+<artifacts.plansDir>/maglev-release-plan.md
 ```
 
 With the default configuration, working-document homes include:
@@ -58,7 +62,7 @@ With the default configuration, working-document homes include:
 A general plan remains in `plans/` even if the session happens to run inside a
 Bench checkout. A plan solely about that Bench/PR belongs with its reports.
 Resolving a report directory does not require starting a Bench. Runtime files
-live under `<maintainerRoot>/runtimes/`; metadata, logs, state, and runtime
+use returned `runtimes.runtimeDir`, `runtimes.legacy`, or `runtimes.target`; metadata, logs, state, and runtime
 configuration are tool-owned and must not be overwritten as working documents.
 
 Respect an explicitly requested destination, subject to repository instructions.

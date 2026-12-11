@@ -8,6 +8,21 @@ functions. The registered tool supplies the configured state path and its
 cancellation signal. Reads remain lock-free; atomic replacement keeps them from
 observing partial JSON. Decision basis behavior is unchanged.
 
+## Filesystem boundary and policy ownership
+
+Storage derives the production decisions location; `storage-layout.ts` supplies
+`lockPaths(file)` and temporary-sibling naming. `storage-filesystem.ts` supplies
+root-free native mechanics, preserving native errors and exclusive file handles.
+`withDecisionFileLock` accepts an injectable `options.fs` subset for deterministic
+failure tests. It still owns acquisition, bounded waits, cancellation, ownership
+checks and release; `saveDecision`/`deleteDecision` own the complete transaction.
+The generic atomic JSON writer is not the pending-work exclusive-write protocol.
+No filesystem method authorizes mutation or manual lock removal.
+
+`tests/decision-lock.test.ts` exercises separate-process contention, old/orphan
+locks, cancellation, injected metadata failures and replacement-owner refusal.
+These tests use isolated temporary paths, never production state.
+
 ## Ownership and contention
 
 Atomic directory creation establishes ownership. `owner.json` records a random

@@ -5,6 +5,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { Storage } from "../extensions/storage.ts";
 import { buildWorkspaceContext } from "../extensions/workspace-context.ts";
 import { parsePendingWork } from "../extensions/pending-work-schema.ts";
 import { loadPendingWork } from "../extensions/pending-work-store.ts";
@@ -28,7 +29,7 @@ test("configured paths expose durable state/context without startup writes; Benc
 	const paths = JSON.parse(stdout);
 	assert.equal(paths.PENDING_WORK_FILE, join(configured, "state", "pending-work.json"));
 	assert.equal(paths.PENDING_CONTEXT_DIR, join(configured, "pending-work", "context"));
-	const context = buildWorkspaceContext({ pr: 7 }, { maintainerRoot: configured, stateDir: join(configured, "state"), snapshotFile: "unused", decisionsFile: "unused", benchStateDir: join(configured, "benches"), checkoutDir: join(configured, "checkouts"), companionReposDir: join(configured, "companion-repos") });
+	const context = buildWorkspaceContext({ pr: 7 }, new Storage(configured));
 	assert.equal(context.state.pendingWorkFile, paths.PENDING_WORK_FILE);
 	assert.equal(context.artifacts.pendingContextDir, paths.PENDING_CONTEXT_DIR);
 	assert.equal(context.capabilities.pendingWorkUpdateTool, "maglev_pending_work_update");

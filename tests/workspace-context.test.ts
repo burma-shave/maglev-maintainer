@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { access, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { branchBenchDefinition } from "../extensions/bench-registry.ts";
+import { runtimeIdentity } from "../extensions/api-runtime.ts";
+import { CheckoutManager } from "../extensions/checkout-manager.ts";
 import { buildWorkspaceContext, formatWorkspaceContext } from "../extensions/workspace-context.ts";
 
-const paths = {
-	maintainerRoot: "/var/lib/maglev-maintainer",
-	stateDir: "/var/lib/maglev-maintainer/state",
-	snapshotFile: "/var/lib/maglev-maintainer/state/github-snapshot.json",
-	decisionsFile: "/var/lib/maglev-maintainer/state/decisions.json",
-	benchStateDir: "/var/lib/maglev-maintainer/benches",
-	checkoutDir: "/var/lib/maglev-maintainer/checkouts",
-	companionReposDir: "/var/lib/maglev-maintainer/companion-repos",
-};
+import { Storage } from "../extensions/storage.ts";
+const paths = new Storage("/var/lib/maglev-maintainer");
 
 test("buildWorkspaceContext detects current PR Bench from cwd", () => {
 	const context = buildWorkspaceContext({ cwd: "/var/lib/maglev-maintainer/checkouts/pr-1416/internal/restapi" }, paths);
@@ -65,19 +64,56 @@ test("buildWorkspaceContext allows explicit target PR outside a PR Bench", () =>
 });
 
 test("buildWorkspaceContext ignores obsolete workspace placement", () => {
-	const supplied = { ...paths, obaWorkspace: "/custom/oba" };
+	const supplied = Object.assign(new Storage(paths.root), { obaWorkspace: "/custom/oba" });
 	const context = buildWorkspaceContext({}, supplied);
 	assert.equal(context.maglevCheckout.path, "/var/lib/maglev-maintainer/checkouts/maglev");
 });
 
 test("generated scripts use the configured shared root, independently of Bench", () => {
-	const context = buildWorkspaceContext({ pr: 7 }, { ...paths, maintainerRoot: "/custom/maintainer" });
+	const context = buildWorkspaceContext({ pr: 7 }, new Storage("/custom/maintainer"));
 	assert.equal(context.artifacts.generatedScriptsDir, "/custom/maintainer/scripts");
 	assert.match(context.conventions.generatedScripts, /0755/);
 	assert.match(context.conventions.generatedScripts, /Human execution performs listed writes immediately/);
 	assert.match(context.conventions.generatedScripts, /generation never authorizes execution/);
-	assert.match(context.conventions.generatedReports, /Without a target Bench, use <maintainerRoot>\/plans/);
+	assert.match(context.conventions.generatedReports, /Without a target Bench, use artifacts.plansDir/);
 	assert.equal(buildWorkspaceContext({}, paths).artifacts.generatedScriptsDir, "/var/lib/maglev-maintainer/scripts");
+});
+
+test("discovery and operations share exact alternate-root paths without provisioning", async t => {
+	const temp = await mkdtemp(join(tmpdir(), "context-layout-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const storage = new Storage(join(temp, "missing"));
+	const branch = branchBenchDefinition("feature/coherent-layout");
+	const associated = { ...branch, pr: 42 };
+	const general = buildWorkspaceContext({}, storage);
+	assert.equal(general.artifacts.targetReportsDir, undefined);
+	assert.equal(general.runtimes.target, undefined);
+	assert.equal(general.artifacts.plansDir, storage.plansDir);
+	assert.equal(general.artifacts.generatedScriptsDir, storage.scriptsDir);
+	assert.equal(general.artifacts.pendingContextDir, storage.pendingContextDir);
+	assert.equal(general.runtimes.runtimeDir, storage.runtimeDir);
+	assert.deepEqual(general.runtimes.legacy, storage.runtime("legacy"));
+	assert.equal(general.maglevCheckout.path, new CheckoutManager(storage).maglevPath);
+	assert.equal(general.companionRepos.companionReposDir, storage.companionRepoRoot);
+	for (const [input, id] of [
+		[{ pr: 7 }, "pr-7"],
+		[{ benchId: branch.id, benchDefinitions: [branch] }, branch.id],
+		[{ pr: 42, benchDefinitions: [associated] }, branch.id],
+		[{ cwd: join(storage.bench(branch.id).checkout, "src"), benchDefinitions: [associated] }, branch.id],
+	] as const) {
+		const context = buildWorkspaceContext(input, storage);
+		assert.equal(context.benches.targetCheckoutPath, storage.bench(id).checkout);
+		assert.equal(context.benches.targetBenchStateDir, storage.bench(id).directory);
+		assert.equal(context.artifacts.targetReportsDir, storage.bench(id).reports);
+		assert.deepEqual(context.runtimes.target, runtimeIdentity({ implementation: "maglev", benchId: id }, { storage, cwd: input.cwd ?? storage.root }));
+		assert.deepEqual(context.state.ownership[storage.snapshotFile], ["maglev_pr_refresh_metadata"]);
+		assert.deepEqual(context.state.ownership[storage.decisionsFile], ["maglev_pr_decisions"]);
+		assert.ok(context.state.ownership[storage.pendingWorkFile].includes("maglev_pending_work_*"));
+		assert.ok(context.state.ownership[storage.bench(id).definition].includes("maglev_bench_associate_pr"));
+		assert.match(context.state.mutationGuidance, /does not authorize direct editing/);
+	}
+	await assert.rejects(access(storage.root), { code: "ENOENT" });
+	assert.deepEqual(await readdir(temp), []);
 });
 
 test("formatWorkspaceContext summarizes key paths", () => {

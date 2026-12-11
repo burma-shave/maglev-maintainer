@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import type { Storage } from "./storage.ts";
 import { REPO } from "./constants.ts";
-import { BENCH_STATE_DIR } from "./paths.ts";
+import { STORAGE } from "./paths.ts";
 import { atomicWriteJson, isNotFoundError } from "./utils.ts";
 
 /** Identity is independent of the checked-out branch and optional PR association. */
@@ -47,7 +46,9 @@ export function validateBenchDefinition(value: unknown): BenchDefinition {
 	return bench;
 }
 
-export async function loadBenchDefinitions(stateDir = BENCH_STATE_DIR): Promise<BenchDefinition[]> {
+export async function loadBenchDefinitions(storage: Storage = STORAGE): Promise<BenchDefinition[]> {
+	const stateDir = storage.benchStateDir;
+	const { readFile, readdir } = storage.fs;
 	let entries;
 	try { entries = await readdir(stateDir, { withFileTypes: true }); }
 	catch (err) { if (isNotFoundError(err)) return []; throw err; }
@@ -57,7 +58,7 @@ export async function loadBenchDefinitions(stateDir = BENCH_STATE_DIR): Promise<
 		if (entry.isSymbolicLink()) throw new Error(`Bench state directory is a symlink: ${entry.name}`);
 		if (!entry.isDirectory()) continue;
 		try {
-			const bench = validateBenchDefinition(JSON.parse(await readFile(join(stateDir, entry.name, "bench.json"), "utf8")));
+			const bench = validateBenchDefinition(JSON.parse(await readFile(storage.bench(entry.name).definition, "utf8")));
 			if (bench.id !== entry.name) throw new Error(`Bench manifest/path mismatch: ${entry.name}`);
 			benches.push(bench);
 		} catch (err) {
@@ -70,10 +71,10 @@ export async function loadBenchDefinitions(stateDir = BENCH_STATE_DIR): Promise<
 	return benches;
 }
 
-export async function saveBenchDefinition(bench: BenchDefinition, stateDir = BENCH_STATE_DIR): Promise<void> {
+export async function saveBenchDefinition(bench: BenchDefinition, storage: Storage = STORAGE): Promise<void> {
 	validateBenchDefinition(bench);
 	try {
-		if ((await lstat(join(stateDir, bench.id))).isSymbolicLink()) throw new Error("Bench state directory is a symlink.");
+		if ((await storage.fs.lstat(storage.bench(bench.id).directory)).isSymbolicLink()) throw new Error("Bench state directory is a symlink.");
 	} catch (err) { if (!isNotFoundError(err)) throw err; }
-	await atomicWriteJson(join(stateDir, bench.id, "bench.json"), bench);
+	await atomicWriteJson(storage.bench(bench.id).definition, bench, storage.fs);
 }

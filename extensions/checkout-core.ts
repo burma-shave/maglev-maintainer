@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { nativeFilesystem, type StorageFilesystem } from "./storage-filesystem.ts";
+import { checkoutStagingPrefix, stagedCheckout, incompleteCheckoutMarker, scopedChild } from "./storage-layout.ts";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 export interface ExecutionResult { ok: boolean; stdout: string; stderr: string }
@@ -27,10 +28,12 @@ export interface CheckoutResult {
 	ready: boolean;
 	errors: string[];
 }
+export type CheckoutFilesystem = Pick<StorageFilesystem, "chmod" | "lstat" | "mkdir" | "mkdtemp" | "readdir" | "realpath" | "rename" | "rm" | "stat" | "unlink" | "writeFile">;
 export interface CheckoutDependencies {
+	fs?: CheckoutFilesystem;
 	execute?: ExecuteCheckout;
 	/** Injectable publication primitive for deterministic filesystem-failure tests. */
-	moveEntry?: typeof rename;
+	moveEntry?: StorageFilesystem["rename"];
 }
 const exec = promisify(execFile);
 export const executeCheckout: ExecuteCheckout = async (command, args) => {
@@ -67,10 +70,11 @@ export function cloneCommand(url: string, destination: string, options: CloneOpt
 		: { command: "git", args: ["clone", ...flags, "--", url, destination] };
 }
 
-async function inspectCheckout(path: string, url: string, execute: ExecuteCheckout): Promise<void> {
+async function inspectCheckout(path: string, url: string, execute: ExecuteCheckout, fs: CheckoutFilesystem): Promise<void> {
+	const { stat, lstat, realpath } = fs;
 	if (!(await stat(path)).isDirectory()) throw new Error("Destination is not a directory");
 	try {
-		await lstat(join(path, ".checkout-incomplete"));
+		await lstat(incompleteCheckoutMarker(path));
 		throw new Error("Incomplete publication preserved for inspection; no automatic recovery performed");
 	} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 	const top = await execute("git", ["-C", path, "rev-parse", "--show-toplevel"]);
@@ -86,6 +90,8 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 	const path = resolve(request.destination);
 	const result: CheckoutResult = { path, url: request.url, outcome: "refused", ok: false, ready: false, errors: [] };
 	const execute = dependencies.execute ?? executeCheckout;
+	const fs = dependencies.fs ?? nativeFilesystem;
+	const { chmod, lstat, mkdir, mkdtemp, readdir, rename, rm, stat, unlink, writeFile } = fs;
 	let staging: string | undefined;
 	try {
 		// Validate options even in plan/reuse mode; no commands or writes needed.
@@ -94,13 +100,13 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 		try { await lstat(path); exists = true; }
 		catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 		if (exists) {
-			await inspectCheckout(path, request.url, execute);
+			await inspectCheckout(path, request.url, execute, fs);
 			return { ...result, outcome: "existing", ok: true, ready: true };
 		}
 		if (!request.apply) return { ...result, outcome: "missing", ok: true };
 		if (!(await stat(dirname(path))).isDirectory()) throw new Error(`Checkout parent is not a directory: ${dirname(path)}`);
-		staging = await mkdtemp(join(dirname(path), ".checkout-clone-"));
-		const checkout = join(staging, "checkout");
+		staging = await mkdtemp(checkoutStagingPrefix(path));
+		const checkout = stagedCheckout(staging);
 		const command = cloneCommand(request.url, checkout, request.clone);
 		const clone = await execute(command.command, command.args);
 		if (!clone.ok) throw new Error(`Clone failed: ${clone.stderr}`);
@@ -108,9 +114,9 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 		if (!sharing.ok || !["group", "true", "1", "2", "0660", "660"].includes(sharing.stdout.trim())) {
 			throw new Error(`Could not verify local group sharing: ${sharing.stderr || sharing.stdout}`);
 		}
-		await inspectCheckout(checkout, request.url, execute);
+		await inspectCheckout(checkout, request.url, execute, fs);
 		await request.prepare?.(checkout);
-		await inspectCheckout(checkout, request.url, execute);
+		await inspectCheckout(checkout, request.url, execute, fs);
 		try { await mkdir(path); }
 		catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Target appeared during cloning; it was not replaced");
@@ -118,13 +124,13 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 		}
 		try {
 			// A persistent marker makes later resolution fail closed after partial publication.
-			await writeFile(join(path, ".checkout-incomplete"), "Publication incomplete\n", { flag: "wx" });
+			await writeFile(incompleteCheckoutMarker(path), "Publication incomplete\n", { flag: "wx" });
 			// Preserve the staged repository root's setgid/group mode on our reservation.
 			await chmod(path, (await stat(checkout)).mode & 0o7777);
 			for (const entry of await readdir(checkout)) {
-				await (dependencies.moveEntry ?? rename)(join(checkout, entry), join(path, entry));
+				await (dependencies.moveEntry ?? rename)(scopedChild(checkout, entry), scopedChild(path, entry));
 			}
-			await unlink(join(path, ".checkout-incomplete"));
+			await unlink(incompleteCheckoutMarker(path));
 		} catch (error) {
 			throw new Error(`Could not publish checkout: ${String(error)}. Partial destination ${path} preserved for inspection`);
 		}

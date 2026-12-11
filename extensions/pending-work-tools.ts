@@ -2,7 +2,8 @@ import { type ExtensionAPI, truncateHead, withFileMutationQueue } from "@earendi
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
-import { PENDING_WORK_FILE, PENDING_CONTEXT_DIR } from "./paths.ts";
+import { STORAGE } from "./paths.ts";
+import type { Storage } from "./storage.ts";
 import { createPendingContext, listPendingContexts, cleanupPendingContext } from "./pending-work-context.ts";
 import { createProposal, updateProposal } from "./pending-work-operations.ts";
 import type { ReviewValidationDeps } from "./review-validation.ts";
@@ -24,7 +25,8 @@ export const PendingListSchema = Type.Object({ repo: Type.Optional(text()), targ
 export const PendingLoadSchema = Type.Object({ ids: Type.Optional(strings()), activityIds: Type.Optional(strings()) }, { additionalProperties: false });
 export const PendingActivitySchema = Type.Object({ id: Type.Optional(text()), expectedToken: Type.Optional(text()), summary: text(), context: strings(), notes: Type.Array(Type.Object({ at: text(), text: text() }, { additionalProperties: false })) }, { additionalProperties: false });
 
-export function registerPendingWorkTools(pi: ExtensionAPI, file = PENDING_WORK_FILE, contextRoot = PENDING_CONTEXT_DIR, validation?: ReviewValidationDeps) {
+export function registerPendingWorkTools(pi: ExtensionAPI, storage: Storage = STORAGE, validation?: ReviewValidationDeps) {
+	const file = storage.pendingWorkFile;
 	const remote = (signal?: AbortSignal): ReviewValidationDeps => validation ?? { runJson: (cmd, args) => runJson(cmd, args, signal), runText: (cmd, args) => runText(cmd, args, undefined, signal) };
 	const register = (action: string, parameters: any, description: string, mutate: boolean, run: (params: any, signal?: AbortSignal) => Promise<unknown>) => pi.registerTool({
 		name: `maglev_pending_work_${action}`, namespace: MAGLEV_TOOL_NAMESPACE, label: `Pending work ${action}`,
@@ -40,9 +42,9 @@ export function registerPendingWorkTools(pi: ExtensionAPI, file = PENDING_WORK_F
 		},
 	});
 	register("context", Type.Object({ action: StringEnum(["create", "list", "cleanup"] as const), summary: Type.Optional(text()), id: Type.Optional(text()), apply: Type.Optional(Type.Boolean()), incorporated: Type.Optional(Type.Boolean()), noUnresolvedOrUniqueEvidence: Type.Optional(Type.Boolean()), explanation: Type.Optional(text()) }, { additionalProperties: false }), "Discover or create unique durable child contribution directories. Cleanup plans by default; apply only on explicit request after parent acceptance and reference checks.", true, async (params, signal) => {
-		if (params.action === "list") return listPendingContexts(contextRoot, file);
-		if (params.action === "create") return createPendingContext(contextRoot, params.summary);
-		return cleanupPendingContext(contextRoot, file, params, { signal });
+		if (params.action === "list") return listPendingContexts(storage);
+		if (params.action === "create") return createPendingContext(storage, params.summary);
+		return cleanupPendingContext(storage, params, { signal });
 	});
 	register("list", PendingListSchema, "List compact filtered pending proposals and activity summaries.", false, params => listPendingProposals(file, params));
 	register("load", PendingLoadSchema, "Load selected proposals together, including earlier content, notes, linked activities, and local edit tokens.", false, params => loadPendingProposals(file, params.ids ?? [], params.activityIds ?? []));

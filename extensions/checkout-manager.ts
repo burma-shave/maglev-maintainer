@@ -1,5 +1,4 @@
-import { lstat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { checkoutCore, executeCheckout, type CheckoutDependencies, type CheckoutRequest, type CheckoutResult } from "./checkout-core.ts";
 import { Storage } from "./storage.ts";
 import { DEFINITIONS, type CompanionRepoInputName } from "./companion-definitions.ts";
@@ -22,17 +21,17 @@ export class CheckoutManager {
 		this.dependencies = dependencies;
 	}
 
-	get maglevPath(): string { return join(this.storage.checkoutRoot, "maglev"); }
+	get maglevPath(): string { return this.storage.maglevPath; }
 
 	private async checkout(request: CheckoutRequest): Promise<CheckoutResult> {
 		try {
 			if (request.apply) {
 				let missing = false;
-				try { await lstat(request.destination); }
+				try { await this.storage.fs.lstat(request.destination); }
 				catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; missing = true; }
 				if (missing) await this.storage.ensureDirectory(dirname(request.destination));
 			}
-			return await (this.dependencies.core ?? checkoutCore)(request, this.dependencies);
+			return await (this.dependencies.core ?? checkoutCore)(request, { ...this.dependencies, fs: this.storage.fs });
 		} catch (error) {
 			return { path: request.destination, url: request.url, outcome: "refused", ok: false, ready: false, errors: [String(error)] };
 		}
@@ -89,18 +88,18 @@ export class CheckoutManager {
 
 	checkoutBench(benchId: string, options: CreationOptions = {}) {
 		if (!validBenchId(benchId)) throw new Error("Invalid Bench ID");
-		return this.checkout({ destination: join(this.storage.checkoutRoot, benchId), url: MAGLEV_URL, clone: { backend: "gh" }, ...options });
+		return this.checkout({ destination: this.storage.bench(benchId).checkout, url: MAGLEV_URL, clone: { backend: "gh" }, ...options });
 	}
 
 	checkoutCompanionRepo(repo: CompanionRepoInputName | string, options: CreationOptions = {}) {
 		const definition = DEFINITIONS[repo as CompanionRepoInputName] ?? Object.values(DEFINITIONS).find((entry) => entry.url === repo);
 		if (!definition) throw new Error(`Unknown companion repository: ${repo}`);
-		return this.checkout({ destination: join(this.storage.companionRepoRoot, definition.name), url: definition.url, clone: { depth: 1 }, ...options });
+		return this.checkout({ destination: this.storage.companion(definition.name), url: definition.url, clone: { depth: 1 }, ...options });
 	}
 
 	checkoutLegacySource(version: string, options: CreationOptions = {}) {
 		if (!/^\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9]+)*$/.test(version)) throw new Error("Invalid legacy source version");
-		return this.checkout({ destination: join(this.storage.legacySourceRoot, `oba-${version}`), url: LEGACY_URL,
+		return this.checkout({ destination: this.storage.legacySource(version), url: LEGACY_URL,
 			clone: { depth: 1, branch: `v${version}` }, ...options });
 	}
 }

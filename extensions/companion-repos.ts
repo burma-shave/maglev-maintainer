@@ -1,4 +1,3 @@
-import { dirname } from "node:path";
 import { CheckoutManager } from "./checkout-manager.ts";
 import { executeCheckout, type ExecutionResult } from "./checkout-core.ts";
 import { Storage } from "./storage.ts";
@@ -25,7 +24,7 @@ export interface CompanionRepoResult {
 	anomalies: CompanionRepoAnomaly[];
 }
 export interface ResolveCompanionReposInput { repos?: CompanionRepoInputName[] }
-export interface ResolveCompanionReposOptions { companionReposDir: string }
+export interface ResolveCompanionReposOptions { storage: Storage }
 export type GitResult = ExecutionResult;
 export interface ResolveCompanionReposDeps {
 	runGit?: (args: string[]) => Promise<GitResult>;
@@ -93,7 +92,7 @@ export async function resolveCompanionRepo(name: CompanionRepoInputName, options
 	const definition = DEFINITIONS[name];
 	if (!definition) throw new Error(`Unknown OBA companion repo: ${name}`);
 	const runGit = deps.runGit ?? ((args) => executeCheckout("git", args));
-	const manager = deps.checkoutManager ?? new CheckoutManager(new Storage(dirname(options.companionReposDir)), { execute: (_command, args) => runGit(args) });
+	const manager = deps.checkoutManager ?? new CheckoutManager(options.storage, { execute: (_command, args) => runGit(args) });
 	// Companion resolution retains its existing authorization to create missing repos.
 	const checkout = await manager.checkoutCompanionRepo(name, { apply: true });
 	const result: CompanionRepoResult = {
@@ -114,7 +113,7 @@ export async function resolveCompanionRepos(input: ResolveCompanionReposInput, o
 	const requested = input.repos?.length ? input.repos : ALL_COMPANION_REPOS;
 	const repos: CompanionRepoResult[] = [];
 	for (const repo of requested) repos.push(await resolveCompanionRepo(repo, options, deps));
-	return { companionReposDir: options.companionReposDir, repos, ok: repos.every((repo) => repo.ok) };
+	return { companionReposDir: options.storage.companionRepoRoot, repos, ok: repos.every((repo) => repo.ok) };
 }
 
 export function formatCompanionReposReport(result: Awaited<ReturnType<typeof resolveCompanionRepos>>): string {

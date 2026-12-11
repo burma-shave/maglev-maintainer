@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Storage } from "../extensions/storage.ts";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -145,26 +146,26 @@ test("PR specialization preserves the branch Bench identity and supports PR rese
 test("registry round-trips definitions and rejects identity conflicts/corruption", async (t) => {
 	const root = await mkdtemp(join(tmpdir(), "bench-registry-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	await saveBenchDefinition(target, root);
-	assert.deepEqual(await loadBenchDefinitions(root), [target]);
-	await saveBenchDefinition({ ...target, pr: 5 }, root);
-	await saveBenchDefinition(prBenchDefinition(5), root);
-	await assert.rejects(() => loadBenchDefinitions(root), /Multiple benches/);
-	await rm(join(root, "pr-5"), { recursive: true });
-	await writeFile(join(root, target.id, "bench.json"), "not-json");
-	await assert.rejects(() => loadBenchDefinitions(root), /Cannot load Bench/);
+	const storage = new Storage(root);
+	await saveBenchDefinition(target, storage);
+	assert.deepEqual(await loadBenchDefinitions(storage), [target]);
+	await saveBenchDefinition({ ...target, pr: 5 }, storage);
+	await saveBenchDefinition(prBenchDefinition(5), storage);
+	await assert.rejects(() => loadBenchDefinitions(storage), /Multiple benches/);
+	await rm(storage.bench("pr-5").directory, { recursive: true });
+	await writeFile(storage.bench(target.id).definition, "not-json");
+	await assert.rejects(() => loadBenchDefinitions(storage), /Cannot load Bench/);
 });
 
 test("workspace context and API runtime retain stable paths after PR association", () => {
-	const paths = { maintainerRoot: "/sandbox", stateDir: "/sandbox/state", snapshotFile: "/sandbox/state/snapshot.json", decisionsFile: "/sandbox/state/decisions.json",
-		benchStateDir: "/sandbox/benches", checkoutDir: "/sandbox/checkouts", companionReposDir: "/sandbox/companion-repos" };
+	const paths = new Storage("/sandbox");
 	const definition = { ...target, pr: 45 };
 	const context = buildWorkspaceContext({ cwd: `/sandbox/checkouts/${target.id}/src`, benchDefinitions: [definition] }, paths);
 	assert.equal(context.benches.currentPr, 45);
 	assert.equal(context.benches.targetBranchName, target.branchName);
 	assert.equal(context.artifacts.targetReportsDir, `/sandbox/benches/${target.id}/reports`);
 	assert.equal(buildWorkspaceContext({ pr: 45, benchDefinitions: [definition] }, paths).benches.targetCheckoutPath, `/sandbox/checkouts/${target.id}`);
-	const deps = { root: "/sandbox", checkoutDir: paths.checkoutDir, cwd: "/elsewhere" };
+	const deps = { storage: new Storage("/sandbox"), cwd: "/elsewhere" };
 	const before = runtimeIdentity({ implementation: "maglev", benchId: target.id }, deps);
 	const after = runtimeIdentity({ implementation: "maglev", pr: 45 }, { ...deps, prBenchId: target.id });
 	assert.deepEqual(before, after);
@@ -250,7 +251,7 @@ test("sandbox discovery/association uses the same Bench and PR compatibility vie
 	await exec("git", ["remote", "add", "origin", "https://github.com/OneBusAway/maglev.git"], { cwd: path });
 	await exec("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"], { cwd: path });
 	const head = (await exec("git", ["rev-parse", "HEAD"], { cwd: path })).stdout.trim();
-	await saveBenchDefinition(sandboxTarget, join(root, "benches"));
+	await saveBenchDefinition(sandboxTarget, new Storage(root));
 	const snapshot = makeSnapshotFile([
 		makeSnapshotPr({ number: 45, headRefName: sandboxTarget.branchName, headOid: head }),
 		makeSnapshotPr({ number: 46, headRefName: "different-branch", headOid: head }),

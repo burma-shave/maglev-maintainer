@@ -84,7 +84,7 @@ Resolve the legacy Java repo before evaluating Java behavior using `maglev_compa
 
 ### 2. Run OBA API review
 
-Use the packaged `oba-api-change-review` skill. Follow `../maglev-artifacts/SKILL.md`: save the report under `<artifacts.targetReportsDir>/oba-api-change-review-pr-<PR>.md` for the selected PR/Bench; an associated branch Bench retains its original reports path. If no applicable target directory is available, use `<maintainerRoot>/plans/oba-api-change-review-pr-<PR>.md`. Respect explicitly requested destinations; do not default to checkout-local `tmp/` or start a Bench solely for report storage.
+Use the packaged `oba-api-change-review` skill. Follow `../maglev-artifacts/SKILL.md`: save the report under `<artifacts.targetReportsDir>/oba-api-change-review-pr-<PR>.md` for the selected PR/Bench; an associated branch Bench retains its original reports path. If no applicable target directory is available, use `<artifacts.plansDir>/oba-api-change-review-pr-<PR>.md`. Respect explicitly requested destinations; do not default to checkout-local `tmp/` or start a Bench solely for report storage.
 
 If invoking manually, use an output flag equivalent to:
 
@@ -251,7 +251,7 @@ If a decision changes a classification, keep the original ID and record the new 
 
 ## Phase 5: Write handoff files
 
-Create the chosen handoff directory if needed. Follow `../maglev-artifacts/SKILL.md`: use `artifacts.targetReportsDir` from `maglev_workspace_context` for the applicable PR or branch Bench; if unavailable, use `<maintainerRoot>/plans/`. Preserve an explicitly requested destination. Never default handoffs to checkout-local `tmp/`.
+Create the chosen handoff directory if needed. Follow `../maglev-artifacts/SKILL.md`: use `artifacts.targetReportsDir` from `maglev_workspace_context` for the applicable PR or branch Bench; if unavailable, use returned `artifacts.plansDir`. Preserve an explicitly requested destination. Never default handoffs to checkout-local `tmp/`.
 
 ### Wiki spec update handoff
 

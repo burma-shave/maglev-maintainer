@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { nativeFilesystem, type StorageFilesystem } from "./storage-filesystem.ts";
+import { benchContextPath } from "./storage-layout.ts";
 
 // Unique files prevent later starts from changing a live session's context.
 // Kept outside the checkout, and read by Pi via --append-system-prompt.
-export async function writeBenchContext(stateDir: string, context: string): Promise<string> {
-	await mkdir(stateDir, { recursive: true });
-	const path = resolve(join(stateDir, `context-${randomUUID()}.md`));
-	await writeFile(path, context, { encoding: "utf8", flag: "wx", mode: 0o600 });
+export async function writeBenchContext(stateDir: string, context: string, fs: Pick<StorageFilesystem, "mkdir" | "writeFile"> = nativeFilesystem): Promise<string> {
+	await fs.mkdir(stateDir, { recursive: true });
+	const path = benchContextPath(stateDir, randomUUID());
+	await fs.writeFile(path, context, { encoding: "utf8", flag: "wx", mode: 0o600 });
 	return path;
 }

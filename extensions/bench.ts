@@ -1,9 +1,10 @@
-import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
+import { incompleteCheckoutMarker } from "./storage-layout.ts";
 import { BenchStartExecutionError, classifyBenchDirtyStatus, executeBenchReset, executeBenchStart, formatBenchClosePlan, formatBenchResetPlan, formatBenchStartPlan, freshnessFor, planBenchClose, planBenchReset, planBenchStart, prFromBenchPath, verifyBenchStart } from "./bench-core.ts";
 import type { BenchCloseOptions, BenchClosePlan, BenchListInput, BenchResetOptions, BenchResetPlan, BenchStartOptions, BenchStartPlan, BenchStartVerification } from "./bench-core.ts";
 import { branchBenchDefinition, loadBenchDefinitions, prBenchDefinition, saveBenchDefinition, validBenchId, type BenchDefinition } from "./bench-registry.ts";
-import { BENCH_CHECKOUTS_DIR, BENCH_STATE_DIR } from "./paths.ts";
+import { STORAGE } from "./paths.ts";
+const { lstat, mkdir, readdir, realpath, rm } = STORAGE.fs;
 import { REPO } from "./constants.ts";
 import { isMaglevOrigin } from "./maglev-checkout.ts";
 import { writeBenchContext } from "./bench-context.ts";
@@ -74,7 +75,7 @@ export async function inspectCommitSafety(path: string): Promise<Pick<GeneralBen
 }
 
 async function inspectLocalBench(target: BenchDefinition, tmuxSessions: TmuxSessionInfo[], tmuxWindows: TmuxWindowInfo[], snapshot?: SnapshotFile): Promise<GeneralBenchState> {
-	const benchPath = join(BENCH_CHECKOUTS_DIR, target.id);
+	const benchPath = STORAGE.bench(target.id).checkout;
 	const tmux = tmuxSessions.find((item) => item.name === target.id);
 	const tmuxExists = !!tmux || await commandSucceeds("tmux", ["has-session", "-t", `=${target.id}`]);
 	const piWindow = tmuxWindows.find((item) => item.sessionName === target.id && item.windowName === "pi");
@@ -91,7 +92,7 @@ async function inspectLocalBench(target: BenchDefinition, tmuxSessions: TmuxSess
 	if (checkoutExists) {
 		try {
 			if ((await lstat(benchPath)).isSymbolicLink()) throw new Error("Checkout path is a symlink.");
-			if (await pathExists(join(benchPath, ".checkout-incomplete"))) throw new Error("Incomplete checkout publication preserved for inspection; automatic recovery refused.");
+			if (await pathExists(incompleteCheckoutMarker(benchPath))) throw new Error("Incomplete checkout publication preserved for inspection; automatic recovery refused.");
 			const topLevel = (await runText("git", ["rev-parse", "--show-toplevel"], benchPath)).trim();
 			if (await realpath(benchPath) !== await realpath(topLevel)) throw new Error("Path is not a git checkout root.");
 			if (!isMaglevOrigin(await runText("git", ["config", "--get", "remote.origin.url"], benchPath))) throw new Error("Checkout origin is not OneBusAway/maglev.");
@@ -118,14 +119,14 @@ export async function collectAllBenchStates(params: { ids?: string[]; prs?: numb
 	const targets = new Map(definitions.map((target) => [target.id, target]));
 	const legacyPrs = new Set<number>();
 	try {
-		for (const entry of await readdir(BENCH_CHECKOUTS_DIR, { withFileTypes: true })) {
+		for (const entry of await readdir(STORAGE.checkoutRoot, { withFileTypes: true })) {
 			const pr = prFromBenchPath(entry.name);
 			if (pr) legacyPrs.add(pr);
 		}
 	} catch (err) { if (!isNotFoundError(err)) throw err; }
 	for (const session of sessions) {
 		const pr = prFromBenchPath(session.name);
-		if (pr && session.path && resolve(session.path) === resolve(join(BENCH_CHECKOUTS_DIR, `pr-${pr}`))) legacyPrs.add(pr);
+		if (pr && session.path && resolve(session.path) === STORAGE.bench(`pr-${pr}`).checkout) legacyPrs.add(pr);
 	}
 	for (const pr of legacyPrs) {
 		const target = prBenchDefinition(pr);
@@ -192,13 +193,13 @@ async function startTarget(target: BenchDefinition, options: BenchStartOptions =
 	let contextPath: string | undefined;
 	try {
 		const deps = { runText, commandSucceeds, writeContext: async (context: string) => {
-			contextPath = await writeBenchContext(join(BENCH_STATE_DIR, target.id), context); return contextPath;
+			contextPath = await writeBenchContext(STORAGE.bench(target.id).directory, context, STORAGE.fs); return contextPath;
 		} };
 		if (plan.status === "reusable") {
 			const verification = await verifyBenchStart({ pr: snapshotPr, plan, existingBench }, deps);
 			return { ...common, applied: verification.ok, executed: [], verification };
 		}
-		await mkdir(BENCH_CHECKOUTS_DIR, { recursive: true });
+		await mkdir(STORAGE.checkoutRoot, { recursive: true });
 		// Persist before cloning so interrupted starts are discoverable and recoverable.
 		await saveBenchDefinition(target);
 		const executed = await executeBenchStart({ pr: snapshotPr, plan, existingBench }, deps);
@@ -305,7 +306,7 @@ export async function closeGeneralBench(id: string, options: BenchCloseOptions =
 		const finalPlan = planBenchClose(latest.bench, { ...options, currentWorkingDirectory: options.currentWorkingDirectory ?? process.cwd(), apply: true });
 		if (finalPlan.status !== "ready") return { plan: finalPlan, snapshotWarning, applied: false, executed };
 		await rm(bench.benchPath, { recursive: true, force: true }); executed.push(`removed bench path ${bench.benchPath}`);
-		const stateDir = join(BENCH_STATE_DIR, id);
+		const stateDir = STORAGE.bench(id).directory;
 		await rm(stateDir, { recursive: true, force: true }); executed.push(`removed Bench state directory ${stateDir}`);
 	}
 	return { plan, snapshotWarning: bench.pr ? snapshotWarning : undefined, applied: true, executed };

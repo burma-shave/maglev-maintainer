@@ -2,11 +2,16 @@
 
 ## Storage
 
-`new Storage(root = resolveMaintainerRoot())` uses the existing root configuration;
+`new Storage(root = resolveMaintainerRoot(), fs = nativeFilesystem)` uses the existing root configuration;
 an explicit root supports isolated tests. `root`, `checkoutRoot` (`checkouts`),
 `companionRepoRoot` (`companion-repos`), and `legacySourceRoot` (`runtimes/source`)
 are read-only path properties. Construction and property access never create
-anything, including when the configured root is absent.
+anything, including when the configured root is absent. The facade also exposes
+named state, Bench, runtime, evidence and artifact locations; see `design.md`.
+Resource methods `maglevPath`, `bench(id).checkout`, `companion(canonicalName)`,
+and `legacySource(version)` are the authority for repository destinations.
+Standalone and companion adapters accept `{ storage }`, not independent child
+roots. Workflow authorization and conditional updates are unchanged.
 
 `await storage.ensureDirectory(parent)` explicitly provisions one of the three
 managed repository parents, including missing ancestors. It preserves existing
@@ -20,7 +25,10 @@ must not call it. Storage does not configure Git, trust, ownership, or permissio
 
 `checkoutCore({ destination, url, apply?, clone?, prepare? }, dependencies?)`
 accepts an explicit destination with an **existing parent**. It never provisions
-parents and imports no storage, workflow categories, Pi, or Maintainer configuration.
+parents and imports no configured Storage, workflow categories, Pi, or Maintainer
+configuration. It uses root-free `storage-layout.ts` path mechanics and an
+injectable `dependencies.fs` subset of `StorageFilesystem`; the native adapter
+is the default. CheckoutManager passes its Storage filesystem through to core.
 `CheckoutResult` exposes `path`, `url`, `outcome`, `ok`, `ready`, and `errors`:
 
 - `missing`: a successful read-only plan, not ready.

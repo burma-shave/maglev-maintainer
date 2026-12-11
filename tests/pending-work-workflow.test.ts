@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { Storage } from "../extensions/storage.ts";
 import { createPendingContext, listPendingContexts } from "../extensions/pending-work-context.ts";
 import { createProposal, updateProposal } from "../extensions/pending-work-operations.ts";
 import { listPendingProposals, loadPendingProposals, savePendingActivity } from "../extensions/pending-work.ts";
@@ -20,7 +21,7 @@ test("bulk triage, PR review/follow-up, and single-issue updates share durable i
 	await mkdir(join(root, 'state'));
 	const originalDecisions = JSON.stringify(makeDecisionsFile([makeDecision(9, { bucket: 'pinned', observations: ['analysis: at=2026-12-10T10:00:00Z; older findings retained'] })]));
 	await writeFile(decisions, originalDecisions);
-	const child = await createPendingContext(join(root, 'pending-work', 'context'), 'Child evidence: tests missing');
+	const child = await createPendingContext(new Storage(root), 'Child evidence: tests missing');
 	const bulk = await savePendingActivity(file, { summary: 'Bulk issue triage', context: [child.notePath], notes: [{ at: '2026-12-10T12:00:00Z', text: 'Issue 8 needs no change' }] });
 	const followup = await savePendingActivity(file, { summary: 'Later PR investigation', context: [child.notePath], notes: [] });
 	const input = (kind: PendingKind, number: number, payload: Record<string, unknown>): PendingRevision => ({ kind, target: { repo: 'OneBusAway/maglev', type: kind === 'issue-create' ? 'repository' : kind.startsWith('pr-') ? 'pr' : 'issue', ...(kind === 'issue-create' ? {} : { number }) }, payload, rationale: 'Accepted child evidence', context: [child.notePath], activities: [bulk.activity.id], disposition: 'pending', notes: [] });
@@ -37,7 +38,7 @@ test("bulk triage, PR review/follow-up, and single-issue updates share durable i
 	await writeFile(join(root, 'requested-handoff.sh'), await readFile(new URL('../testdata/handoff-example.sh', import.meta.url), 'utf8'), { mode: 0o755 });
 	assert.ok((await loadPendingWork(file)).proposals.every(p => p.disposition === 'pending'));
 	const bench = join(root, 'benches', 'pr-9'); await mkdir(bench, { recursive: true }); await rm(bench, { recursive: true });
-	assert.ok((await listPendingContexts(join(root, 'pending-work', 'context'), file))[0].references.length > 0);
+	assert.ok((await listPendingContexts(new Storage(root)))[0].references.length > 0);
 	await readFile(child.notePath, 'utf8');
 	// These are explicit test-agent judgments from ordinary/user evidence, not a reconciler.
 	comment = await updateProposal(file, comment.proposal.id, comment.editToken, { note: note('Old script posted Please add tests; current empty-input goal may remain unmet', 'agent', 'unknown') }, offline);
