@@ -110,8 +110,14 @@ not a silent raw-API fallback. Keep generated scripts outside Bench cleanup.
   competing copies. Use descriptive lowercase kebab-case filenames.
 - Use `read` to inspect documents, `edit` for targeted updates, and `write` for
   new documents or complete rewrites. Use bash for directory/file operations.
-- Create only the required destination directory. Never stage, commit, push,
-  or publish a document unless requested.
+- Create only the required destination directory using ordinary `0777` creation;
+  shared documents use `0666`, both filtered by operator umask/default ACLs.
+  Executable handoffs request `0777` (typically `0775` or `0770`); add execution
+  to a newly generated existing file without stripping inherited group write or
+  ACL access. Do not force world access, change the process-wide umask, or repair
+  unrelated paths. Invocation-local scratch may remain private, but retained
+  artifacts must use cooperative creation. Never stage, commit, push, or publish
+  a document unless requested.
 - Record the subject and status clearly. For PR reports, include the PR and
   source revision when known; for dated records, use absolute dates.
 - When asked to move a document, preserve its contents, check for destination

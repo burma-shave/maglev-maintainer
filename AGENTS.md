@@ -223,8 +223,12 @@ their owning tools.
 Respect explicitly requested destinations. Repository documentation intended for
 commit belongs in the repository. Do not default reports to checkout-local `tmp/`.
 
-Generated privileged scripts belong in `artifacts.generatedScriptsDir`, mode
-`0755`. Follow `maglev-handoff-script`: human execution performs writes
+Generated privileged scripts belong in `artifacts.generatedScriptsDir`; request
+executable mode `0777` filtered by operator umask/default ACLs (typically `0775`
+or `0770`). Missing directories use ordinary `0777` creation. Add execution to a
+newly generated existing file without stripping inherited group write or ACL
+access; never reset it to fixed `0755` or repair unrelated paths.
+Follow `maglev-handoff-script`: human execution performs writes
 immediately unless preview/apply gates were explicitly requested. Generation and
 syntax validation never authorize executing the script or publishing to GitHub.
 

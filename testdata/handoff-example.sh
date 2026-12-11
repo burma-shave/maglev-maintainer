@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Documentation fixture only: hypothetical ExampleOrg/transit targets.
 # Human execution writes immediately. Requires Bash, gh authentication, mktemp,
-# cmp, realpath, stat, chmod; Linux /proc if optional output capture is selected.
+# cmp, realpath, stat. Output parents must be trusted and operator-agreed.
 # Comments/issues/reviews can duplicate on reruns. Never automatically retry.
 set -euo pipefail
-umask 077
+# Retained output uses the operator's cooperative umask/default ACLs.
 output_path='' # Optional: replace with an agreed absolute, new output path.
 if [[ -n "$output_path" ]]; then
   parent=$(dirname -- "$output_path")
   [[ "$output_path" = /* && ! -L "$output_path" && ! -e "$output_path" ]]
   [[ "$(realpath -e -- "$parent")" = "$parent" ]]
-  [[ "$(stat -c %u -- "$parent")" = "$EUID" ]]
   mode=$(stat -c %a -- "$parent")
-  (( (8#$mode & 0022) == 0 ))
+  # Group-write is intentional for the agreed shared group, not world-write.
+  (( (8#$mode & 0002) == 0 ))
   set -o noclobber
   exec 9> "$output_path"
   set +o noclobber
-  chmod 0640 /proc/self/fd/9
-  # Confirm the agreed group/ACL and agent traversal before handing off.
+  # Native 0666 creation retains operator umask/default ACL policy.
+  # Confirm the agreed group and both users' traversal before handing off.
 fi
 record() {
   printf '%s\n' "$*"
@@ -69,7 +69,7 @@ else
 fi
 # Exception: temporary snapshots preserve exact bytes for conflict checks only.
 # They are not submission payloads; the replacement text stays inline below.
-check_dir=$(mktemp -d /tmp/maglev-handoff.XXXXXXXX)
+check_dir=$(umask 077; mktemp -d /tmp/maglev-handoff.XXXXXXXX)
 trap 'rm -rf -- "$check_dir"' EXIT
 cat > "$check_dir/expected.md" <<'EXPECTED_BODY'
 Original PR description.

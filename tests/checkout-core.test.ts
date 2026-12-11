@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { nativeFilesystem } from "../extensions/storage-filesystem.ts";
 import { checkoutCore, cloneCommand, executeCheckout } from "../extensions/checkout-core.ts";
 
 const url = "https://github.com/OneBusAway/maglev.git";
@@ -127,9 +128,21 @@ test("publication preserves competing empty/populated targets and partial destin
 			assert.deepEqual(await readdir(destination), populated ? ["keep"] : []);
 		}
 		const successful = join(temp, "successful");
-		const published = await checkoutCore({ destination: successful, url: source, apply: true, prepare: async (staged) => { await chmod(staged, 0o2775); } });
+		let reserved = false;
+		const publicationFs = {
+			...nativeFilesystem,
+			mkdir: (async (path, options) => {
+				if (path === successful) {
+					assert.equal(options, undefined, "reserve with native cooperative defaults");
+					reserved = true;
+				}
+				return nativeFilesystem.mkdir(path, options);
+			}) as typeof nativeFilesystem.mkdir,
+			chmod: async () => { assert.fail("publication must not reset inherited permissions"); },
+		};
+		const published = await checkoutCore({ destination: successful, url: source, apply: true, prepare: async (staged) => { await chmod(staged, 0o700); } }, { fs: publicationFs });
 		assert.equal(published.outcome, "created", published.errors.join());
-		assert.equal((await stat(successful)).mode & 0o7777, 0o2775);
+		assert.equal(reserved, true);
 		const partial = join(temp, "partial");
 		let moved = 0;
 		const result = await checkoutCore({ destination: partial, url: source, apply: true }, { moveEntry: async (from, to) => {

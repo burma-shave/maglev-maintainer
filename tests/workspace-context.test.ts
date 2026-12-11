@@ -72,7 +72,8 @@ test("buildWorkspaceContext ignores obsolete workspace placement", () => {
 test("generated scripts use the configured shared root, independently of Bench", () => {
 	const context = buildWorkspaceContext({ pr: 7 }, new Storage("/custom/maintainer"));
 	assert.equal(context.artifacts.generatedScriptsDir, "/custom/maintainer/scripts");
-	assert.match(context.conventions.generatedScripts, /0755/);
+	assert.match(context.conventions.generatedScripts, /0777.*umask\/default ACLs/);
+	assert.match(context.conventions.generatedScripts, /without stripping inherited group write/);
 	assert.match(context.conventions.generatedScripts, /Human execution performs listed writes immediately/);
 	assert.match(context.conventions.generatedScripts, /generation never authorizes execution/);
 	assert.match(context.conventions.generatedReports, /Without a target Bench, use artifacts.plansDir/);

@@ -66,6 +66,16 @@ No target reports directory is invented for a general request. `state.ownership`
 maps canonical document paths to their owning mutating tools; exposing a path
 does not authorize editing it as an ordinary working artifact.
 
+Shared managed writers use ordinary native creation modes: `0666` for files
+and `0777` for directories, filtered by the operator's umask/default ACLs.
+Setgid parents supply group identity, not access by themselves. Atomic sibling
+replacements, contribution notes, Bench context, mutation locks/owner metadata,
+snapshot/decision/Bench-definition JSON, runtime configuration and retained logs
+follow this convention. No process-wide umask, group setting or post-creation
+permission repair is applied. Invocation-local scratch containers may remain
+private; retained or promoted content must not inherit private creation modes.
+Executable artifact guidance requests `0777` at creation under the same policy.
+
 Only explicit `ensureDirectory(parent)` provisions managed repository parents;
 it never creates the final repository destination. Layout and native mechanics
 do not own authorization, locking protocols, validation, history, preservation,
@@ -474,7 +484,7 @@ Skills orchestrate policy and inference using deterministic tools:
 - `maglev-pr-analysis-record` records outcomes from any PR analysis, including external code reviews. A completed clean review is potential merge-readiness evidence, not approval; preserve explicit holds. `maglev-pr-review-draft` accepts settled findings from any source, writes via dedicated tools, and never submits to GitHub. Draft clearing never erases durable analysis history. Neither workflow starts automatically with a Bench.
 - OBA API/spec skills provide a distinct behavior/client/spec review and may hand settled findings to the shared draft skill when requested. They resolve companion repos through the package tools, not hard-coded sibling paths or shell resolver scripts.
 - `maglev-artifacts` organizes working artifacts and delegates tool-owned state or generated-script mutations to their dedicated tools/skills. It places maintainer working reports/handoffs in the applicable `artifacts.targetReportsDir` for PR or branch Benches; without an applicable Bench, use `<maintainerRoot>/plans/`. Association preserves paths, and explicit destinations take precedence. Never default to checkout-local `tmp/`.
-- `maglev-handoff-script` generates reviewable executable scripts under `artifacts.generatedScriptsDir`, mode `0755`. Human execution performs listed writes immediately unless preview/apply gates were explicitly requested. Generation does not authorize execution or publication.
+- `maglev-handoff-script` generates reviewable executable scripts under `artifacts.generatedScriptsDir`, requesting executable `0777` filtered by operator umask/default ACLs (typically `0775` or `0770`), without resetting inherited group write or ACL access. Human execution performs listed writes immediately unless preview/apply gates were explicitly requested. Generation does not authorize execution or publication.
 
 ## Known safety/freshness limitations
 

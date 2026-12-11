@@ -140,7 +140,7 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, storage: Sto
 			prBenchNamePattern: "pr-<PR>",
 			branchBenchNamePattern: "branch-<slug>-<hash>",
 			generatedReports: "Use artifacts.targetReportsDir for PR or branch Bench reports and handoffs; association never changes paths. Without a target Bench, use artifacts.plansDir, not checkout-local tmp. Respect explicit output destinations.",
-			generatedScripts: "Store privileged handoff scripts in artifacts.generatedScriptsDir with mode 0755. Human execution performs listed writes immediately unless preview/apply gates were explicitly requested; generation never authorizes execution.",
+			generatedScripts: "Store privileged handoff scripts in artifacts.generatedScriptsDir; request executable mode 0777 filtered by operator umask/default ACLs (typically 0775 or 0770). For a newly generated existing file add execution without stripping inherited group write or ACL access; do not reset modes. Human execution performs listed writes immediately unless preview/apply gates were explicitly requested; generation never authorizes execution.",
 		},
 	};
 }

@@ -3,7 +3,10 @@
 Generate a script only on a separate user request; keeping/selecting proposals is
 not a script request or publication authorization. Default to standalone Bash;
 respect language/format overrides. Use `maglev_workspace_context` and place generated
-scripts in `artifacts.generatedScriptsDir`, mode 0755, with explicit absolute paths.
+scripts in `artifacts.generatedScriptsDir`, requesting executable mode `0777`
+filtered by operator umask/default ACLs (typically `0775` or `0770`), with explicit
+absolute paths. Add execution to a newly generated existing file without stripping
+inherited group write or ACL access; do not prescribe fixed `chmod 0755`.
 Never execute a generated script to validate it. `bash -n` and stubbed `gh` tests
 are safe; generation and syntax validation neither publish nor complete proposals.
 
@@ -82,13 +85,16 @@ and stops further writes if an agreed output file fails. Failure or missing outp
 does not prove nothing was posted. Interruption may leave uncertain publication;
 no complete interruption record is promised. Investigate before repeating writes.
 
-If capturing output, agree on an absolute new path the execution user can safely
-write and the agent can read. Check trusted non-symlink parents, no symlink target,
-no overwrite, no overly permissive directory, and permissions before publication.
-The fixture optionally creates a new file with noclobber and mode 0640; it assumes
-trusted ancestors and an already agreed group/ACL. Both users need parent traversal;
-only the execution user needs write access. Do not expose credentials, broadly
-chmod unrelated paths, or require access to canonical pending-work state. If
+If capturing output, agree on an absolute new path in a trusted shared directory
+and an operator-supplied group. Both users need parent traversal and read/write
+access to retained nonsensitive output. Check trusted non-symlink parents, no
+symlink target, exclusive creation/no overwrite, and permissions before publication.
+The fixture uses noclobber with ordinary `0666` creation filtered by operator
+umask/default ACLs (typically `0664` or `0660`); it neither resets output modes nor
+requires ACLs. An agreed group-writable parent is accepted even when owned by a
+different execution UID; world-writable output directories are rejected. No
+trusted-group registry or credential copying is involved. Do not expose credentials,
+broadly chmod unrelated paths, or require canonical pending-work access. If
 recording fails after an action, that action may have succeeded: stop and report
 uncertainty rather than continue without feedback.
 
@@ -96,8 +102,10 @@ Human execution may use `su - maintainer -c '/absolute/script/path.sh'`; do not 
 `su` automatically. The other login environment needs Bash, authenticated `gh`, and
 the declared utilities. Do not assume inherited cwd, HOME, PATH, or authentication.
 Script/input/output paths must be absolute where files are used. Generated scripts
-need mode 0755 and traversable parents; temporary payloads use a restrictive umask,
-`mktemp -d`, and cleanup traps. No credentials are embedded and root is not required.
+need cooperative executable creation and traversable parents, not mandatory world
+access; temporary payloads use a scratch-scoped restrictive umask
+(`scratch=$(umask 077; mktemp -d)`) and cleanup traps. The private scratch directory
+protects temporary contents without imposing `0077` on retained output. No credentials are embedded and root is not required.
 
 ## Validation limits
 
@@ -105,11 +113,13 @@ Isolated fixtures run under the current unprivileged test user, from `/` with a
 different HOME and a minimal PATH. They test literal payloads, partial success,
 command interruption, moved heads, conflicting descriptions, label deltas, unsafe
 output destinations, and simulated recording failure. All GitHub calls are stubbed.
-Actual `su` execution, cross-user group/ACL readability, production authentication,
-and live-GitHub behavior are untested: no usable second execution identity is
-configured for these tests. The fixture's 0640 output needs the agreed group/ACL
-and traversal verified for the actual two users; mode alone is not proof of access.
-ShellCheck was unavailable on the implementation host; Bash syntax is tested.
+Actual `su` execution, production authentication, and live-GitHub behavior are
+untested. Group inheritance/access, umask and optional ACL inheritance are Unix
+contracts rather than a cross-user test matrix for this package. Operators supply
+membership, setgid parents and cooperative umasks; mode alone is not proof of
+access. Tests cover the package's acceptance of group-write and rejection of
+unsafe targets, not OS permission inheritance. ShellCheck was unavailable on the
+original implementation host; Bash syntax is tested.
 
 ## Agent follow-up examples
 

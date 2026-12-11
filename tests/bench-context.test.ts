@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -119,16 +119,22 @@ test("context is never written for dry-run, refused, or reused execution plans",
 	assert.deepEqual(events, []);
 });
 
-test("context files preserve exact content, use private permissions, and never overwrite earlier context", async () => {
+test("context files preserve exact content, request cooperative creation, and never overwrite earlier context", async () => {
 	const root = await mkdtemp(join(tmpdir(), "bench-context-"));
 	try {
 		const stateDir = join(root, "pr-1416");
-		const first = await writeBenchContext(stateDir, context);
+		const { nativeFilesystem } = await import("../extensions/storage-filesystem.ts");
+		const first = await writeBenchContext(stateDir, context, {
+			...nativeFilesystem,
+			writeFile: (async (path, data, options) => {
+				assert.deepEqual(options, { encoding: "utf8", flag: "wx", mode: 0o666 });
+				await nativeFilesystem.writeFile(path, data, options);
+			}) as typeof nativeFilesystem.writeFile,
+		});
 		const second = await writeBenchContext(stateDir, "Different handoff\n");
 		assert.notEqual(first, second);
 		assert.equal(await readFile(first, "utf8"), context);
 		assert.equal(await readFile(second, "utf8"), "Different handoff\n");
-		assert.equal((await stat(first)).mode & 0o777, 0o600);
 		assert.equal((await readdir(stateDir)).length, 2);
 	} finally {
 		await rm(root, { recursive: true, force: true });

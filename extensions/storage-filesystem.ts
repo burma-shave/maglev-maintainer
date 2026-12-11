@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { access, appendFile, chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 
-/** Root-free native mechanics only. Native overloads, handles and error codes are
+/** Shared managed creation uses native defaults: files 0666, directories 0777,
+ * filtered by operator umask/default ACLs; setgid parents supply group identity.
+ * Do not reset modes after creation or change the process-wide umask. Exclusive
+ * sibling replacements must request these same modes, not inherit the old file's
+ * mode by assumption. Invocation-local scratch (e.g. mkdtemp containers) may be
+ * private, but retained/promoted content must use the shared creation convention.
+ * Executable artifacts request 0777 at creation, subject to deployment policy.
+ *
+ * Root-free native mechanics only. Native overloads, handles and error codes are
  * deliberately preserved; domain modules own validation and transaction policy.
  * Consumers can depend on Pick<StorageFilesystem, ...> rather than the full set.
  */

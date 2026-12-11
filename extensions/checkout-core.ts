@@ -28,7 +28,7 @@ export interface CheckoutResult {
 	ready: boolean;
 	errors: string[];
 }
-export type CheckoutFilesystem = Pick<StorageFilesystem, "chmod" | "lstat" | "mkdir" | "mkdtemp" | "readdir" | "realpath" | "rename" | "rm" | "stat" | "unlink" | "writeFile">;
+export type CheckoutFilesystem = Pick<StorageFilesystem, "lstat" | "mkdir" | "mkdtemp" | "readdir" | "realpath" | "rename" | "rm" | "stat" | "unlink" | "writeFile">;
 export interface CheckoutDependencies {
 	fs?: CheckoutFilesystem;
 	execute?: ExecuteCheckout;
@@ -91,7 +91,7 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 	const result: CheckoutResult = { path, url: request.url, outcome: "refused", ok: false, ready: false, errors: [] };
 	const execute = dependencies.execute ?? executeCheckout;
 	const fs = dependencies.fs ?? nativeFilesystem;
-	const { chmod, lstat, mkdir, mkdtemp, readdir, rename, rm, stat, unlink, writeFile } = fs;
+	const { lstat, mkdir, mkdtemp, readdir, rename, rm, stat, unlink, writeFile } = fs;
 	let staging: string | undefined;
 	try {
 		// Validate options even in plan/reuse mode; no commands or writes needed.
@@ -105,6 +105,9 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 		}
 		if (!request.apply) return { ...result, outcome: "missing", ok: true };
 		if (!(await stat(dirname(path))).isDirectory()) throw new Error(`Checkout parent is not a directory: ${dirname(path)}`);
+		// Private outer scratch stays under the destination's parent, inheriting
+		// its group/setgid/default ACL policy. Git creates a distinct child root
+		// with ordinary directory modes; the container's 0700 is not published.
 		staging = await mkdtemp(checkoutStagingPrefix(path));
 		const checkout = stagedCheckout(staging);
 		const command = cloneCommand(request.url, checkout, request.clone);
@@ -125,8 +128,9 @@ export async function checkoutCore(request: CheckoutRequest, dependencies: Check
 		try {
 			// A persistent marker makes later resolution fail closed after partial publication.
 			await writeFile(incompleteCheckoutMarker(path), "Publication incomplete\n", { flag: "wx" });
-			// Preserve the staged repository root's setgid/group mode on our reservation.
-			await chmod(path, (await stat(checkout)).mode & 0o7777);
+			// Keep the reservation's inherited access policy. Copying a staged
+			// mode here could suppress group write or clobber its inherited ACL mask.
+			// Entries were created beneath this same parent's sharing policy.
 			for (const entry of await readdir(checkout)) {
 				await (dependencies.moveEntry ?? rename)(scopedChild(checkout, entry), scopedChild(path, entry));
 			}

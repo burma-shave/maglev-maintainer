@@ -109,6 +109,16 @@ test("moved heads and conflicting descriptions stop the selected write, preservi
 	assert.match(description.stdout, /review succeeded:[\s\S]*description conflict/);
 });
 
+test("agreed group-writable output parents are accepted without execution-UID ownership checks", async () => {
+	const r = await scenario('success', (s, root) => s
+		.replace("output_path=''", `chmod 0770 '${root}/output'\noutput_path='${root}/output/run.log'`));
+	assert.equal(r.code, 0, r.stderr);
+	assert.match(r.output!, /Listed actions finished/);
+	assert.doesNotMatch(source, /stat -c %u|\$EUID|chmod 0640|\/proc\/self\/fd/);
+	assert.match(source, /check_dir=\$\(umask 077; mktemp -d/);
+	assert.doesNotMatch(source, /^umask /m, 'scratch policy must not leak into retained output');
+});
+
 test("unsafe/unusable optional output fails before writes; recording failure stops after a potentially successful action", async () => {
 	for (const path of ['/missing-parent/run.log', '/dev/full']) {
 		const r = await scenario('success', s => s.replace("output_path=''", `output_path='${path}'`));
@@ -116,6 +126,8 @@ test("unsafe/unusable optional output fails before writes; recording failure sto
 	}
 	for (const setup of [
 		(root: string) => `ln -s /dev/null '${root}/output/run.log'`,
+		(root: string) => `printf 'preserve existing' > '${root}/output/run.log'`,
+		(root: string) => `mv '${root}/output' '${root}/real-output'; ln -s '${root}/real-output' '${root}/output'`,
 		(root: string) => `chmod 0777 '${root}/output'`,
 	]) {
 		const r = await scenario('success', (s, root) => s.replace("output_path=''", `${setup(root)}\noutput_path='${root}/output/run.log'`));

@@ -29,8 +29,8 @@ export async function createPendingContext(storage: Storage, summary: string) {
 	await safeDirectory(storage, root, true);
 	await mkdir(root, { recursive: true });
 	const id = `contribution-${randomUUID()}`, { directory: path, note: notePath } = storage.contribution(id);
-	await mkdir(path, { mode: 0o700 });
-	await writeFile(notePath, `${summary}\n`, { flag: "wx", mode: 0o600 });
+	await mkdir(path, { mode: 0o777 });
+	await writeFile(notePath, `${summary}\n`, { flag: "wx", mode: 0o666 });
 	return { id, path, notePath, instruction: "Leave targets, evidence, proposed changes, uncertainties and useful sources here. Parent reviews and accepts into canonical pending work; this directory alone is not an accepted proposal. Keep until explicitly safe to clean up." };
 }
 export async function listPendingContexts(storage: Storage) {

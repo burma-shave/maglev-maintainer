@@ -276,9 +276,12 @@ handoffs live in `artifacts.generatedScriptsDir` from workspace context:
 `<maintainerRoot>/scripts/` (normally `/var/lib/maglev-maintainer/scripts/`).
 They are not package source helpers or per-Bench artifacts.
 
-Scripts use mode `0755`, so all users can read and execute them by absolute path
-provided parent directories are traversable. No PATH changes or OS privilege
-escalation are implied. By default, the generated script performs its listed
+Scripts request executable mode `0777`, filtered by operator umask/default ACLs
+(typically `0775` with `0002` or `0770` with `0007`); missing directories use ordinary
+`0777` creation too. For a newly generated existing file, add execution without
+stripping inherited group write or ACL access (`chmod +x`, not fixed `chmod 0755`).
+Intended users need traversable parents, not mandatory world access. No PATH
+changes or OS privilege escalation are implied. By default, the generated script performs its listed
 writes immediately when the human runs it; preview modes or apply/create gates
 are added only when explicitly requested. Script generation and syntax validation
 never execute the external write. Review generated contents before running them
@@ -456,6 +459,63 @@ first (open F6). The loop above checks all files; it is not a TypeScript typeche
 
 Tests live in `tests/`; shared test fixtures and factories live in `testdata/`.
 
+## Shared-root deployment
+
+The managed root can be shared by trusted execution users of one operator.
+Provision the owning group, membership and traversable parents outside the
+package. There is **no package group setting** or execution-user registry.
+Credentials, `gh` authentication, HOME/PATH and login context remain external;
+do not store tokens or credential dumps as shared artifacts. Shared group write
+is collaboration, not isolation between mutually trusted accounts.
+
+For a **new, empty root only**, an operator with deployment authority can use
+an operator-selected group and location, for example (substitute both values):
+
+```sh
+root='/absolute/chosen/maintainer-root'
+shared_group='your-operator-selected-group'
+install -d -m 2775 -g "$shared_group" "$root"
+# Select in each execution user's login/service environment before launching Pi:
+umask 0002
+export MAGLEV_MAINTAINER_ROOT="$root"
+```
+
+For group-only access, provision `2770` instead and use umask `0007` in **both**
+execution contexts. These are human provisioning examples, not startup commands.
+Arrange group membership and any ancestor traversal separately. Setgid directories
+inherit group identity and directory setgid; **setgid alone does not inherit
+access permissions**. Umask `0002` normally yields files/directories `0664`/`2775`,
+while `0007` yields `0660`/`2770`. A restrictive `0077` remains restrictive.
+Optional default ACLs can coordinate access inheritance, but ACL tools are not a
+runtime dependency or prerequisite; the package neither sets ACLs nor changes
+the process-wide umask or ownership.
+
+Shared state, exclusive sibling replacements, lock metadata, contribution notes,
+Bench context, reports, runtime configuration and retained logs request normal
+`0666` file / `0777` directory creation, filtered by deployment policy. Executable
+handoffs request `0777` (typically `0775` or `0770`), without resetting inherited
+group write or ACL access. Private invocation-local scratch remains private;
+its restrictive modes must not constrain retained/promoted content. Atomic rename
+publishes the new inode's access metadata, not the old destination's permissions.
+Checkout staging is beneath the managed parent and publication does not copy
+staged mode bits onto the newly reserved destination.
+
+**Existing installations:** root provisioning alone does not repair descendants.
+Before switching execution contexts, separately review existing state, locks,
+contexts, repositories and artifacts for a one-time operator adjustment. Coordinate
+writers first; review owning groups and access on files/directories separately,
+retain directory setgid, executable distinctions and any ACL policy. Do not apply
+blanket recursive modes, change Git's deliberately read-only objects, or remove
+active locks. Normal discovery, plans and reuse never recursively chmod/chown or
+repair permissions. Older package versions can recreate owner-only replacement
+files: a one-time adjustment does not permanently compensate for old writers.
+
+Filesystem sharing does **not** transfer tmux sockets, user-owned processes or
+Docker daemon resource ownership between accounts. Those remain external
+execution-context concerns, as do publication authorization and Git trust.
+No account-switching test or OS-inheritance certification is part of package
+validation; tests check package creation/publication choices in isolated fixtures.
+
 ## Repository sharing and trust
 
 All four managed creation paths verify repository-local
@@ -549,7 +609,7 @@ All maintainer-owned state is rooted at `/var/lib/maglev-maintainer` by default.
     pr-N/
     branch-<slug>-<hash>/
   scripts/
-    <operation>-<subject>.sh (generated privileged handoffs, mode 0755)
+    <operation>-<subject>.sh (generated privileged handoffs, cooperative executable creation)
   runtimes/
     <runtime-id>/runtime.json, compose.json, config.json, runtime.log
     source/oba-<version>/

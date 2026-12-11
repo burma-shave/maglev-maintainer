@@ -147,10 +147,19 @@ test("supporting skill names use Maglev ownership and preserve workflow safeguar
 	}
 	const handoff = await read("skills/maglev-handoff-script/SKILL.md");
 	assert.match(handoff, /Do not execute\s+the generated script/);
-	assert.match(handoff, /mode `0755`/);
+	assert.match(handoff, /mode\s+`0777`/);
+	assert.match(handoff, /preserving inherited group\s+write and ACL access/);
 	const repos = await read("skills/maglev-companion-repos/SKILL.md");
 	assert.match(repos, /does not pull it automatically/);
 	assert.match(repos, /warning.*note/);
+});
+
+test("shared-root guidance separates deployment access, Git sharing, trust and private scratch", async () => {
+	const readme = await read("README.md");
+	const repos = await read("docs/managed-repositories.md");
+	for (const pattern of [/no package group setting/i, /umask 0002/, /umask `0007`/, /setgid alone does not inherit\s+access permissions/, /Optional default ACLs/, /one-time operator adjustment/, /does \*\*not\*\* transfer tmux/, /Credentials,[\s\S]*remain external/, /Older package versions can recreate owner-only/]) assert.match(readme, pattern);
+	for (const pattern of [/Filesystem inheritance/, /Git metadata sharing/, /Per-user ownership trust/, /without\s+copying staged mode bits/, /Existing checkouts\s+are never retroactively configured or repaired/]) assert.match(repos, pattern);
+	assert.match(await read("extensions/storage-filesystem.ts"), /Invocation-local scratch[\s\S]*private/);
 });
 
 test("one Bench skill covers unified ID-based lifecycle without weakening safeguards", async () => {

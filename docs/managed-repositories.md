@@ -51,9 +51,12 @@ and noninteractive Git. `moveEntry` is an injectable rename primitive for testin
 publication failures, not an alternate clone implementation.
 
 Creation uses a unique sibling staging directory, then exclusive `mkdir` to reserve
-the target, preserving both empty and populated competitors. Publication copies
-the staged root's mode (including setgid) to the invocation-owned reservation and
-moves entries. Visibility is not atomic: `.checkout-incomplete` makes concurrent
+the target, preserving both empty and populated competitors. The private outer
+staging container is beneath the same managed parent: its group/setgid/default
+ACL policy reaches the distinct child checkout, whose creation uses ordinary
+directory modes. Publication moves its entries into the reservation without
+copying staged mode bits onto that root or resetting its inherited ACL mask.
+Visibility is not atomic: `.checkout-incomplete` makes concurrent
 inspection and later retries fail closed until publication completes. A failure
 preserves the partial target and reports its path; manual inspection is required.
 Only this invocation's staging is removed, never the target or its parents.
@@ -63,15 +66,26 @@ fetch, switch, reset, repair, ownership changes, or trust bypasses.
 
 ## Shared access and Git trust
 
-New clones receive repository-local `core.sharedRepository=group` before checkout
-writes, and that setting is verified and persists for later Git operations.
-Existing checkouts are never retroactively configured. This is not a complete
-multi-user access setup: each execution user still needs appropriate group
-membership, writable/traversable parent directories, and suitable working-tree
-permissions, umask and/or ACLs. Provision the managed root and its shared group as
-a deployment operation. The package does not recursively chmod/chown checkouts,
-change group membership, or relax unrelated directories. During publication it
-copies only the new staged root's mode to its own newly reserved destination.
+Three independent prerequisites apply:
+
+1. **Filesystem inheritance:** the operator supplies shared group membership,
+   writable/traversable parents and setgid directories, with umask `0002` or
+   `0007` in each execution context. Setgid inherits group identity, not access:
+   a restrictive `0077` still excludes the group. Ordinary writable working-tree
+   files request `0666` and directories `0777`, subject to deployment policy.
+   Default ACLs are optional, not required; there is no package group setting.
+2. **Git metadata sharing:** new clones receive repository-local
+   `core.sharedRepository=group` before checkout writes; the setting is verified
+   and persists for later Git operations. It governs Git internals, including
+   deliberately read-only objects, not general working-tree or artifact access.
+3. **Per-user ownership trust:** each execution user separately configures trust
+   for inspected repositories as described below. Sharing does not bypass it.
+
+Provision the managed root with an operator-selected group as described in
+[shared-root deployment](../README.md#shared-root-deployment). Existing checkouts
+are never retroactively configured or repaired. The package does not recursively
+chmod/chown, change group membership, reset inherited access after publication,
+or relax unrelated directories.
 
 Git ownership trust is independent. Git versions with ownership checks (introduced
 in the 2.35.2 security releases) may reject another user's repository as a

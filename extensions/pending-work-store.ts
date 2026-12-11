@@ -32,7 +32,7 @@ export async function mutatePendingWork<T>(file: string, change: (doc: PendingWo
 		options.signal?.throwIfAborted();
 		const temporary = temporarySibling(file, randomUUID());
 		try {
-			await writeFile(temporary, `${JSON.stringify(doc, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+			await writeFile(temporary, `${JSON.stringify(doc, null, 2)}\n`, { flag: "wx", mode: 0o666 });
 			options.signal?.throwIfAborted();
 			// Manual editors do not honor our lock. Detect changes up to this check;
 			// no filesystem compare-and-swap can exclude an editor racing the rename.

@@ -132,6 +132,24 @@ test("read/write failures and cancellation before writing release owned locks", 
 	assert.deepEqual((await deps.loadDecisions()).file.decisions.map((row) => row.pr), [6, 7]);
 });
 
+test("lock creation requests cooperative modes without changing exclusive acquisition", async (t) => {
+	const { file, lock } = await fixture(t);
+	const calls: string[] = [];
+	await withDecisionFileLock(file, async () => {}, { fs: {
+		...nativeFilesystem,
+		mkdir: (async (path, options) => {
+			if (path === lock) { assert.deepEqual(options, { mode: 0o777 }); calls.push("directory"); }
+			return nativeFilesystem.mkdir(path, options);
+		}) as typeof fs.mkdir,
+		open: (async (path, flags, mode) => {
+			assert.equal(path, join(lock, "owner.json"));
+			assert.equal(flags, "wx"); assert.equal(mode, 0o666); calls.push("owner");
+			return nativeFilesystem.open(path, flags, mode);
+		}) as typeof fs.open,
+	} });
+	assert.deepEqual(calls, ["directory", "owner"]);
+});
+
 test("partial metadata setup failure cleans up the acquired directory", async (t) => {
 	const { file, lock } = await fixture(t);
 	const original = fs.open;

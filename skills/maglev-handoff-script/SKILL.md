@@ -28,16 +28,19 @@ OS root access: do not add `sudo`, request tokens, or change authentication.
    `create-maglev-etag-issue.sh` or `submit-maglev-pr-123-review.sh`. Inspect an
    existing destination before replacing it. Do not overwrite unrelated work
    or follow an unexpected symlink; choose a new name or ask when ambiguous.
-4. Create the directory if missing. Ensure it and its parent directories are
-   traversable by the intended operator. Set each generated shell script to
-   mode `0755` (`chmod 0755 <script>`): readable/executable by all users, writable
-   only by its owner. Use `0755` for newly created script directories. Do not
-   recursively chmod existing directories or make anything world-writable.
-5. "Globally executable" means any user can execute the script by absolute
-   path, independent of cwd. It does not imply installing a command into every
-   user's PATH. Do not alter `/usr/local/bin`, shell profiles, or permissions on
-   existing parent directories without explicit authorization. Report access
-   limitations rather than escalating privileges.
+4. Create missing directories with ordinary mode `0777`, filtered by the
+   operator's umask/default ACLs. Create executable shared files requesting mode
+   `0777` under that same policy (typically `0775` with `0002`, or `0770` with
+   `0007`). If a newly generated file already exists, add execution with
+   `chmod +x <script>` under the cooperative umask, preserving inherited group
+   write and ACL access; do not reset it with fixed `chmod 0755`. Ensure intended
+   users can traverse all parents. Do not recursively chmod existing directories,
+   change the process-wide umask, or make anything world-writable.
+5. Executable by absolute path means independent of cwd for intended users, not
+   mandatory world access or installing a command into every user's PATH. Do not
+   alter `/usr/local/bin`, shell profiles, or permissions on existing parent
+   directories without explicit authorization. Report access limitations rather
+   than escalating privileges.
 
 ## Make actions easy to review
 
@@ -118,15 +121,22 @@ For human execution via `su`, provide an absolute script path, for example
 The execution user needs Bash, `gh`, existing authentication, and traverse permission
 on every script parent directory. Do not assume inherited cwd, HOME, PATH, or
 credentials; document prerequisites for that user's login environment. No write
-permission to the pending-work store is needed. Use `mktemp -d`, restrictive umask,
-and cleanup traps for temporary payloads; do not ship expiring temporary inputs.
+permission to the pending-work store is needed. Use `mktemp -d`, a scratch-scoped
+restrictive umask (e.g. `scratch=$(umask 077; mktemp -d)`), and cleanup traps for
+temporary payloads; do not ship expiring temporary inputs. Never let a scratch
+umask make retained shared output owner-only.
 
-When an output file is requested, agree on an absolute destination, access group,
-and deliberate nonsensitive read permissions (for example 0640 with a shared group).
-Both users must traverse its parents; only the execution user needs write access.
-Check before publication: trusted non-symlink parents, no symlink destination,
-no accidental overwrite, no overly permissive output directory, and writable and
-agent-readable access. Never expose credentials or broadly chmod unrelated paths.
+When an output file is requested, agree on an absolute destination and an
+operator-supplied shared group for nonsensitive output. Both users must traverse
+its parents and be able to read/update retained output. Use ordinary `0666`
+creation filtered by operator umask/default ACLs (typically `0664` or `0660`),
+without a post-creation chmod or mandatory ACLs. Accept agreed group-writable
+parents even if another execution user owns them; do not require the execution
+UID to own the directory or configure a trusted-group registry. Check before
+publication: trusted non-symlink parents, no symlink destination, exclusive
+creation/no accidental overwrite, no world-writable output directory, and
+writable and agent-readable access. Never expose credentials or broadly chmod
+unrelated paths.
 If recording fails after a remote action, report that the action may have succeeded
 and stop further writes. Do not silently continue without the agreed feedback.
 Separate files remain optional; terminal output can be passed back directly.
@@ -161,8 +171,10 @@ command examples and a bounded, stub-tested standalone example.
 2. Use ShellCheck if available, and report whether it was run. Do not execute
    the generated script: it performs writes immediately. If execution testing is
    useful, use a stubbed `gh` in an isolated local test, never real GitHub writes.
-3. Verify mode `0755`, parent-directory traversal permissions, and that targets
-   are explicit and independent of cwd. Do not run the script to verify access.
+3. Verify intended group read/write/execute and parent-directory traversal under
+   the operator's deployment policy, not an exact fixed mode or mandatory world
+   access. Check that targets are explicit and independent of cwd. Do not run
+   the script to verify access.
 4. Finish with the exact script path, its direct execution command,
    prerequisites, and any repeat-run/partial-failure warning. State explicitly
    that the external operation has not been performed.

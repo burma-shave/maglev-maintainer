@@ -79,7 +79,7 @@ test("old or unknown lock ownership is not stolen; waiting cancellation preserve
 	await assert.rejects(waiting, { name: "AbortError" });
 	assert.equal(await readFile(`${file}.lock/owner.json`, "utf8"), owner);
 });
-test("interrupted writes and rename failures preserve state and remove exclusive mode-0600 temporary files", async t => {
+test("interrupted writes and rename failures preserve state and remove exclusive cooperatively created temporary files", async t => {
 	const { file, root } = await fixture(t);
 	await createPendingProposal(file, input);
 	const original = await readFile(file, "utf8");
@@ -88,9 +88,8 @@ test("interrupted writes and rename failures preserve state and remove exclusive
 		let observed = false;
 		const fs = { ...nativeFilesystem,
 			writeFile: (async (path, data, options) => {
-				assert.deepEqual(options, { flag: "wx", mode: 0o600 });
+				assert.deepEqual(options, { flag: "wx", mode: 0o666 });
 				await nativeFilesystem.writeFile(path, data, options);
-				assert.equal((await nativeFilesystem.stat(path)).mode & 0o777, 0o600);
 				observed = true;
 				if (stage === "write") throw new Error("interrupted write");
 				if (stage === "cancel") controller.abort();

@@ -27,7 +27,7 @@ export async function withDecisionFileLock<T>(decisionsFile: string, fn: () => P
 	for (;;) {
 		options.signal?.throwIfAborted();
 		try {
-			await mkdir(lockPath, { mode: 0o700 });
+			await mkdir(lockPath, { mode: 0o777 });
 			break;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -42,7 +42,7 @@ export async function withDecisionFileLock<T>(decisionsFile: string, fn: () => P
 	let ownerWritten = false;
 	try {
 		identity = await lstat(lockPath);
-		const ownerFile = await open(ownerPath, "wx", 0o600);
+		const ownerFile = await open(ownerPath, "wx", 0o666);
 		ownerCreated = true;
 		try {
 			await ownerFile.writeFile(JSON.stringify({ token, pid: process.pid, hostname: hostname(), acquiredAt: new Date().toISOString() }) + "\n");

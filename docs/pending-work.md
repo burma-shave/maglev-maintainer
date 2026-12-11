@@ -104,7 +104,7 @@ temporary-sibling paths. `storage-filesystem.ts` supplies root-free native I/O;
 `PendingStoreOptions.fs` injects the required subset, including lock mechanics.
 The pending-work store still owns validation, local edit tokens, history,
 complete locked transactions, stale manual-edit detection, exclusive `wx`
-mode-0600 temporary creation, atomic rename and temporary cleanup. It deliberately
+mode-0666 temporary creation (filtered by operator umask/default ACLs), atomic rename and temporary cleanup. It deliberately
 does not delegate this protocol to the weaker generic `atomicWriteJson` helper.
 Filesystem access alone grants no publication or cleanup authorization.
 
