@@ -21,7 +21,7 @@ import { buildStateQuery, formatStateQueryJson } from "./state-query.ts";
 import { getMaintainerStatus, type MaintainerStatus } from "./status.ts";
 import { assessRecommendation, compactPrLine, computeNeedsInference, listPrsNeedingInference, loadPrMetadata } from "./triage.ts";
 import { decisionGetToolResult, decisionListToolResult, loadMetadataToolResult, needsInferenceToolResult } from "./triage-tool-results.ts";
-import { commandSucceeds, runJson, runText, toolResult } from "./utils.ts";
+import { atomicWriteJson, commandSucceeds, runJson, runText, toolResult } from "./utils.ts";
 import { buildWorkspaceContext, formatWorkspaceContext } from "./workspace-context.ts";
 import { formatCompanionReposReport, resolveCompanionRepos } from "./companion-repos.ts";
 
