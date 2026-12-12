@@ -1,6 +1,7 @@
 import { DISPLAY_NAME, INFO_COMMAND, STATUS_COMMAND } from "./identity.ts";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
 import { formatMaglevCheckout, resolveMaglevCheckout } from "./maglev-checkout.ts";
+import { registerPolicyProgressTool } from "./policy-progress-tools.ts";
 import { registerPendingWorkTools } from "./pending-work-tools.ts";
 import { registerApiRuntimeTools } from "./api-runtime-tools.ts";
 import { registerGeneralBenchTools } from "./bench-tools.ts";
@@ -111,6 +112,7 @@ async function showReviewJsonViewer(loaded: LoadedReviewJsonArtifact, ctx: Exten
 export default function maglevMaintainer(pi: ExtensionAPI) {
 	registerApiRuntimeTools(pi);
 	registerPendingWorkTools(pi);
+	registerPolicyProgressTool(pi);
 	registerGeneralBenchTools(pi);
 	pi.registerEntryRenderer<MaglevReportEntryData>("maglev-pr-queue-report", (entry, _options, theme) => renderReportEntry(entry.data?.lines ?? ["Maglev PR queue report unavailable."], theme));
 	// Retain renderers for historical transcript entries, not retired commands.
@@ -122,7 +124,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 	pi.registerCommand(INFO_COMMAND, {
 		description: `Show info for the in-development ${DISPLAY_NAME} package`,
 		handler: async (_args, ctx) => {
-			ctx.ui.notify(`${DISPLAY_NAME} loaded. Commands: /maglev-benches, /maglev-bench-start, /maglev-bench-inspect, /maglev-bench-close, /maglev-bench-associate-pr, /maglev-bench-resolve-pr, /maglev-bench-reset, /maglev-prs, /maglev-pr-review-draft, /${STATUS_COMMAND}. Tools: maglev_bench_list, maglev_bench_inspect, maglev_bench_start, maglev_bench_close, maglev_bench_associate_pr, maglev_workspace_context, maglev_checkout, maglev_companion_repos_resolve, maglev_api_runtime_start, maglev_api_runtime_stop, maglev_api_runtime_status, maglev_pr_snapshot_staleness, maglev_pr_refresh_metadata, maglev_pr_load_metadata, maglev_pr_state_query, maglev_pr_needs_inference, maglev_pr_decisions, maglev_bench_resolve_pr, maglev_bench_reset, maglev_pr_review_draft_save, maglev_pr_review_draft_clear, maglev_pr_review_draft_list, maglev_pr_review_draft_load, maglev_pending_work_list, maglev_pending_work_load, maglev_pending_work_create, maglev_pending_work_update, maglev_pending_work_activity, maglev_pending_work_context. Snapshot: ${SNAPSHOT_FILE}`, "info");
+			ctx.ui.notify(`${DISPLAY_NAME} loaded. Commands: /maglev-benches, /maglev-bench-start, /maglev-bench-inspect, /maglev-bench-close, /maglev-bench-associate-pr, /maglev-bench-resolve-pr, /maglev-bench-reset, /maglev-prs, /maglev-pr-review-draft, /${STATUS_COMMAND}. Tools: maglev_policy_progress, maglev_bench_list, maglev_bench_inspect, maglev_bench_start, maglev_bench_close, maglev_bench_associate_pr, maglev_workspace_context, maglev_checkout, maglev_companion_repos_resolve, maglev_api_runtime_start, maglev_api_runtime_stop, maglev_api_runtime_status, maglev_pr_snapshot_staleness, maglev_pr_refresh_metadata, maglev_pr_load_metadata, maglev_pr_state_query, maglev_pr_needs_inference, maglev_pr_decisions, maglev_bench_resolve_pr, maglev_bench_reset, maglev_pr_review_draft_save, maglev_pr_review_draft_clear, maglev_pr_review_draft_list, maglev_pr_review_draft_load, maglev_pending_work_list, maglev_pending_work_load, maglev_pending_work_create, maglev_pending_work_update, maglev_pending_work_activity, maglev_pending_work_context. Snapshot: ${SNAPSHOT_FILE}`, "info");
 		},
 	});
 

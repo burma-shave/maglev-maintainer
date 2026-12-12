@@ -87,6 +87,12 @@ test("discovery and operations share exact alternate-root paths without provisio
 	const branch = branchBenchDefinition("feature/coherent-layout");
 	const associated = { ...branch, pr: 42 };
 	const general = buildWorkspaceContext({}, storage);
+	assert.equal(general.state.policyProgressFile, storage.policyProgressFile);
+	assert.equal(storage.policyProgressFile, join(storage.root, "state", "policy-progress.json"));
+	assert.deepEqual(general.state.ownership[storage.policyProgressFile], ["maglev_policy_progress"]);
+	assert.equal(general.capabilities.policyProgressTool, "maglev_policy_progress");
+	const { checkStoredPolicyProgress } = await import("../extensions/policy-progress-store.ts");
+	assert.equal((await checkStoredPolicyProgress(storage.policyProgressFile, { repo: general.repo, targetType: "issue", number: 1, policy: { policy_id: "example", applicability: ["issue"] } }, { fs: storage.fs })).status, "assess");
 	assert.equal(general.artifacts.targetReportsDir, undefined);
 	assert.equal(general.runtimes.target, undefined);
 	assert.equal(general.artifacts.plansDir, storage.plansDir);

@@ -19,7 +19,7 @@ test("README inventories all packaged skills, extension modules, tools, and comm
 	for (const name of await readdir(new URL("extensions/", root))) {
 		if (name.endsWith(".ts")) assert.ok(doc.includes(`\`extensions/${name}\``), `missing module ${name}`);
 	}
-	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts"]) {
+	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts", "extensions/policy-progress-tools.ts"]) {
 		const source = await read(path);
 		for (const match of source.matchAll(/registerCommand\("([^"]+)"/g)) {
 			assert.ok(doc.includes(`\`/${match[1]}\``), `missing command ${match[1]}`);
@@ -34,7 +34,7 @@ test("README inventories all packaged skills, extension modules, tools, and comm
 
 async function registeredToolNames() {
 	const names = new Set<string>();
-	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts", "extensions/api-runtime-tools.ts", "extensions/pending-work-tools.ts"]) {
+	for (const path of ["extensions/index.ts", "extensions/bench-tools.ts", "extensions/api-runtime-tools.ts", "extensions/pending-work-tools.ts", "extensions/policy-progress-tools.ts"]) {
 		const source = await read(path);
 		for (const block of source.split("pi.registerTool({").slice(1)) {
 			assert.match(block, /namespace: MAGLEV_TOOL_NAMESPACE/, `missing namespace in ${path}`);

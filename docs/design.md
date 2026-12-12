@@ -153,6 +153,33 @@ third-party I/O. They do not inspect Git/Docker internals, Docker volumes, user
 shell tools, or human-executed handoff scripts. Changes to subprocess adapters
 still require manual review of destinations and authorization.
 
+## Policy progress
+
+`policy-contract.ts` defines the minimal stable `policy_id` and list applicability
+interface. Policy instances, authoring guidance and progress independently depend
+on it. `policy-progress.ts` owns deterministic eligibility, key/timestamp
+comparison, completion attestations and non-regressing updates.
+`policy-progress-store.ts` validates version 1 state, locks the complete mutation
+with the existing lock protocol on its own file, and atomically replaces it via
+the Storage filesystem boundary. Missing-file checks and discovery are read-only.
+`policy-progress-tools.ts` is the thin check/record/reset Pi adapter.
+
+`Storage.policyProgressFile` is separate canonical state owned only by
+`maglev_policy_progress`, advertised through workspace ownership and
+`policyProgressTool`. It stores latest successful evaluated timestamps, not
+verdicts, proposals or attempt history. No migration or inferred checkpoints
+from decisions, PR analysis observations, GitHub snapshots or pending work exist.
+Those documents and their ownership/freshness meanings remain unchanged.
+
+The parent acquires fresh caller evidence, checks before dispatch, accepts
+completed work, saves required outcome/history records, and checkpoints last.
+Explicit attestations are not cross-store verification. Timestamp-only reuse is
+not review coverage or permission to act. Resets require draining scoped work;
+force does not invalidate prior matches. See [API and limits](policy-triage-progress.md)
+and [shared contract](triage-policy-contract.md). Personal policies/alignment
+require separately authorized adoption; no automatic execution or discovery is
+introduced.
+
 ## Shared Bench model
 
 A Bench has a stable ID, repository (`OneBusAway/maglev` initially), branch, checkout,

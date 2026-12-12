@@ -53,7 +53,9 @@ test("isolated Pi loading exposes only checkout apply/ref and discovery/plans ne
 	const runtimeStatus = await tools.get("maglev_api_runtime_status").definition.execute("test", { implementation: "legacy" }, undefined, undefined, { cwd: temp });
 	assert.equal(runtimeStatus.details.status, "not-created");
 	assert.equal(runtimeStatus.details.manifestPath, context.details.runtimes.legacy.manifest);
-	assert.equal(tools.size, 29);
+	assert.equal(tools.size, 30);
+	assert.equal(context.details.capabilities.policyProgressTool, "maglev_policy_progress");
+	assert.ok(tools.has(context.details.capabilities.policyProgressTool));
 	const plan = await checkout.execute("test", validate({}), undefined, undefined, { cwd: temp });
 	assert.equal(plan.details.outcome, "missing");
 	assert.equal(plan.details.ready, false);

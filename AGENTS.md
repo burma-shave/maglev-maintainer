@@ -123,6 +123,27 @@ Example:
 }
 ```
 
+### Policy progress: `state/policy-progress.json`
+
+- Use `maglev_policy_progress` for contract-dependent issue/PR timestamp
+  checkpoints; discover `state.policyProgressFile` and `policyProgressTool` from
+  workspace context. Never mutate the document with ad-hoc scripts.
+- Policies explicitly declare stable `policy_id` and duplicate-free list
+  applicability; no skill-name fallback, registry or inferred legacy checkpoints.
+- Callers acquire fresh timestamps and check before dispatch. Parents accept
+  completed assessments, save required PR analysis history/pending proposals,
+  then record progress last for the timestamp actually evaluated. Failed or
+  incomplete attempts and failed required saves must not advance progress.
+- Checkpoints do not replace decisions, PR head/discussion freshness, analysis
+  observations, code-review history or pending work. Pure skips create no new
+  analysis record; attempted PR analysis still requires its durable record.
+  Surface unresolved proposals/owner decisions even when assessment is skipped.
+- Timestamp matches are heuristics, never review coverage, action authorization
+  or publication. Force preserves old checkpoints; explicitly reset when prior
+  completions are unusable, after stopping/draining in-flight scoped work.
+- No personal policy or alignment adoption without separate authorization.
+  See `docs/triage-policy-contract.md` and `docs/policy-triage-progress.md`.
+
 ### Pending work: `state/pending-work.json`
 
 - Use `maglev-pending-work` and local `maglev_pending_work_*` tools for proposed

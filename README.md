@@ -111,6 +111,7 @@ domain-policy ownership and the external-input boundary.
   - `maglev_pr_state_query`
   - `maglev_pr_needs_inference`
   - `maglev_pr_decisions`
+  - `maglev_policy_progress` (read-only check, attested record, explicitly scoped reset; local timestamp-only heuristic)
   - `maglev_pending_work_list` (compact filtered summaries; pending by default)
   - `maglev_pending_work_load` (selected proposals/activities together, including history and local edit tokens)
   - `maglev_pending_work_create` (save a structured local proposal)
@@ -122,6 +123,8 @@ domain-policy ownership and the external-input boundary.
   - `maglev_pr_review_draft_list` (lists current prospective PR review JSON drafts)
   - `maglev_pr_review_draft_load` (loads a current draft into model context for discussion)
 - Skills:
+  - `maglev-policy-authoring` (shared contract and authoring guidance for tracked issue/PR policies)
+  - `maglev-policy-progress` (caller-owned freshness, check-before-dispatch, acceptance and checkpoint-last workflow)
   - `maglev-pending-work` (conversational review and refinement of related proposals across activities; never publishes)
   - `maglev-artifacts` (placement and organization of working artifacts; dedicated tools retain ownership of canonical state)
   - `maglev-handoff-script` (executable scripts for operations performed outside sandboxed Pi)
@@ -206,6 +209,29 @@ system prompt only; blank context is ignored and existing Pi windows refuse it.
 Dry runs write no files. Review execution is separate from lifecycle.
 
 Use `/maglev-maintainer-status` to check root writability, snapshot availability/count, decision file status, active PR Bench count, `gh auth status`, and `tmux` availability.
+
+## Policy triage progress
+
+`maglev_policy_progress` owns separate `state/policy-progress.json` checkpoints
+for repo/type/number/policy_id. Workspace context exposes
+`state.policyProgressFile`, its ownership and `capabilities.policyProgressTool`.
+The minimal [shared contract](docs/triage-policy-contract.md) has stable
+`policy_id` and nonempty duplicate-free list `applicability` (`issue`, `pr`).
+Policies and progress independently depend on it; there is no skill-name fallback.
+
+Callers supply fresh timestamps, check before dispatch, accept completed work,
+save required history/proposals and record the evaluated timestamp last. Checks
+are read-only; idempotent retries retain completion time and older results cannot
+regress progress. Explicit resets are scoped to a repository/policy, optionally
+one target; drain in-flight work first. Force bypasses without deleting matches.
+See [API, storage, workflow and heuristic limits](docs/policy-triage-progress.md).
+
+Timestamp-only reuse does not establish review coverage, replace PR freshness or
+analysis-history obligations, resolve pending proposals, or authorize writes.
+There are no migrations or checkpoints inferred from existing decisions/prose.
+Personal cache/parameter policies and alignment prompts remain untouched and
+require separately authorized adoption before benefiting; this mechanism neither
+executes nor activates them.
 
 ## Durable pending work
 
@@ -591,6 +617,10 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/pending-work.ts` — compact filtered summaries, selected loading, and shared activity notes.
 - `extensions/pending-work-context.ts` — durable unique child contribution directories and explicit reference-aware cleanup.
 - `extensions/pending-work-tools.ts` — namespaced local tool schemas/registration over shared pending-work domain functions.
+- `extensions/policy-contract.ts` — shared two-field policy validation and distinct-policy ID collision checks.
+- `extensions/policy-progress.ts` — deterministic key, eligibility, timestamp comparison, attested updates and scoped reset.
+- `extensions/policy-progress-store.ts` — versioned checkpoint validation and locked atomic persistence.
+- `extensions/policy-progress-tools.ts` — thin check/record/reset Pi schema and adapter.
 - `extensions/decisions.ts` — decision normalization and ordinary decision store operations.
 - `extensions/decision-lock.ts` — cross-process locking for complete decision mutations; bounded wait and manual orphan recovery.
 - `extensions/status.ts` — maintainer-root/state availability and command readiness checks.
@@ -628,6 +658,8 @@ All maintainer-owned state is rooted at `/var/lib/maglev-maintainer` by default.
     decisions.json.lock/ (temporary exclusive mutation lock)
     pending-work.json (canonical proposed changes, activities, retained content and notes)
     pending-work.json.lock/ (separate temporary mutation lock)
+    policy-progress.json (latest accepted completed per-policy issue/PR timestamps)
+    policy-progress.json.lock/ (separate temporary mutation lock)
   pending-work/
     context/<contribution-id>/ (durable child notes and supporting evidence)
   benches/

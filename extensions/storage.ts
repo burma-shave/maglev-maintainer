@@ -17,6 +17,7 @@ export class Storage {
 	readonly snapshotFile: string;
 	readonly decisionsFile: string;
 	readonly pendingWorkFile: string;
+	readonly policyProgressFile: string;
 	readonly benchStateDir: string;
 	readonly pendingContextDir: string;
 	readonly runtimeDir: string;
@@ -36,6 +37,7 @@ export class Storage {
 		this.snapshotFile = join(this.stateDir, "github-snapshot.json");
 		this.decisionsFile = join(this.stateDir, "decisions.json");
 		this.pendingWorkFile = join(this.stateDir, "pending-work.json");
+		this.policyProgressFile = join(this.stateDir, "policy-progress.json");
 		this.benchStateDir = join(this.root, "benches");
 		this.pendingContextDir = join(this.root, "pending-work", "context");
 		this.scriptsDir = join(this.root, "scripts");
