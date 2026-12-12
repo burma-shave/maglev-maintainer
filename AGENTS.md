@@ -90,6 +90,9 @@ reports, never canonical workflow state.
   GitHub-derived meaningful activity/stack metadata.
 - Check snapshot staleness before metadata-dependent work; refresh when needed
   unless live GitHub calls are prohibited.
+- `skills/maglev-pr-data/SKILL.md` permits compact read-only Bash/jq snapshot
+  discovery only. Other canonical state reads use owning tools; all writes remain
+  tool-owned. This does not change backlog delegation or analysis-history policy.
 
 ### Decisions: `state/decisions.json`
 

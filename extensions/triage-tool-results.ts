@@ -1,4 +1,6 @@
 import type { DecisionListResult, DecisionResult } from "./decisions.ts";
+import { budgetPrResponse, isFocusedPrRequest, type PrSelectionRequest } from "./pr-response-budget.ts";
+import type { StateQueryResult } from "./state-query.ts";
 import type { ListPrsNeedingInferenceResult, LoadPrMetadataResult } from "./triage.ts";
 import type { TriageDecision } from "./types.ts";
 import { toolResult } from "./utils.ts";
@@ -16,9 +18,23 @@ function compactDecision(decision: TriageDecision) {
 	};
 }
 
-export function loadMetadataToolResult(result: LoadPrMetadataResult, snapshotFile: string) {
+export function loadMetadataToolResult(result: LoadPrMetadataResult, snapshotFile: string, request: PrSelectionRequest = {}) {
 	const payload = { snapshotFile, ...result };
-	return toolResult(JSON.stringify(payload, null, 2), payload);
+	if (isFocusedPrRequest(request)) return toolResult(JSON.stringify(payload, null, 2), payload);
+	const { pullRequests, ...auxiliary } = payload;
+	const bounded = budgetPrResponse(auxiliary, "pullRequests", pullRequests, pullRequests.length);
+	return toolResult(bounded.text, bounded.payload);
+}
+
+export function stateQueryToolResult(result: StateQueryResult, request: PrSelectionRequest, source: { snapshotFile: string; decisionsFile: string; snapshotWarning?: string }) {
+	const payload = { ...source, ...result };
+	if (isFocusedPrRequest(request)) {
+		const warning = source.snapshotWarning ? `\nSnapshot freshness unavailable for PR Benches: ${source.snapshotWarning}` : "";
+		return toolResult(`${JSON.stringify(payload, null, 2)}${warning}`, payload);
+	}
+	const { rows, ...auxiliary } = payload;
+	const bounded = budgetPrResponse(auxiliary, "rows", rows, result.totalSelected);
+	return toolResult(bounded.text, bounded.payload);
 }
 
 export function needsInferenceToolResult(result: ListPrsNeedingInferenceResult, snapshotFile: string, decisionsFile: string) {

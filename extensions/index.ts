@@ -17,10 +17,10 @@ import { loadDecisions, loadSnapshot, loadSnapshotOptional, writeDecisions } fro
 import { writeReviewJson } from "./review-json.ts";
 import { parseReviewJsonCommandArgs, clearReviewJsonArtifact, formatReviewJsonArtifactLine, listReviewJsonArtifacts, loadReviewJsonArtifact, type LoadedReviewJsonArtifact } from "./review-json-store.ts";
 import { checkSnapshotStaleness, formatSnapshotStaleness } from "./snapshot-staleness.ts";
-import { buildStateQuery, formatStateQueryJson } from "./state-query.ts";
+import { buildStateQuery } from "./state-query.ts";
 import { getMaintainerStatus, type MaintainerStatus } from "./status.ts";
 import { assessRecommendation, compactPrLine, computeNeedsInference, listPrsNeedingInference, loadPrMetadata } from "./triage.ts";
-import { decisionGetToolResult, decisionListToolResult, loadMetadataToolResult, needsInferenceToolResult } from "./triage-tool-results.ts";
+import { decisionGetToolResult, decisionListToolResult, loadMetadataToolResult, needsInferenceToolResult, stateQueryToolResult } from "./triage-tool-results.ts";
 import { atomicWriteJson, commandSucceeds, runJson, runText, toolResult } from "./utils.ts";
 import { buildWorkspaceContext, formatWorkspaceContext } from "./workspace-context.ts";
 import { formatCompanionReposReport, resolveCompanionRepos } from "./companion-repos.ts";
@@ -310,13 +310,13 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_pr_load_metadata",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR Load Metadata",
-		description: "Read full selected PR facts, including discussions, reviews, commits, and snapshot identity, into model context from the local Maglev PR GitHub snapshot. No live GitHub calls.",
+		description: "Read PR facts and snapshot identity. Bulk JSON is limited to 51,200 UTF-8 bytes/2,000 lines; check totalSelected (matched records), returned, truncated and truncationCauses. Explicit single-number requests preserve full discussions, reviews and commits without bulk limits. No live GitHub calls.",
 		promptSnippet: "Load PR facts from the local Maglev PR snapshot by number, all PRs, or needs-inference selection.",
 		promptGuidelines: ["Use maglev_pr_load_metadata for Maglev PR inference instead of calling gh directly.", "For backlog triage, delegate one PR per fresh-context analyst; keep the parent on compact needs-inference and decision-list output. Focused parent inspection of an intentionally selected PR remains available."],
 		parameters: LoadMetadataParamsSchema,
 		async execute(_toolCallId, params) {
 			const result = await loadPrMetadata(params, { loadSnapshot, loadDecisions });
-			return loadMetadataToolResult(result, SNAPSHOT_FILE);
+			return loadMetadataToolResult(result, SNAPSHOT_FILE, params);
 		},
 	});
 
@@ -324,10 +324,10 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		name: "maglev_pr_state_query",
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR State Query",
-		description: "Dump selected PR snapshot facts, durable decision, stale-inference status, and local PR Bench state as JSON text. No live GitHub calls.",
-		promptSnippet: "Query joined Maglev PR state from local snapshot, decisions, and PR Benches without shell/Python/JQ scripts.",
+		description: "Read joined PR snapshot, decision, applicability and Bench state. Bulk JSON is limited to 51,200 UTF-8 bytes/2,000 lines; check totalSelected, returned, truncated and truncationCauses. Explicit single-number requests remain unrestricted. No live GitHub calls.",
+		promptSnippet: "Query joined Maglev PR state through tools; compact snapshot-only discovery uses maglev-pr-data.",
 		promptGuidelines: [
-			"Use maglev_pr_state_query when you need exact PR fields in the session instead of crafting ad-hoc scripts to read JSON files.",
+			"Use maglev_pr_state_query for exact joined PR state, not shell inspection of decision or Bench files. For compact read-only snapshot Bash/jq projections, follow maglev-pr-data.",
 			"Use prs to keep output focused, or selection needs-inference for stale/missing decisions.",
 		],
 		parameters: StateQueryParamsSchema,
@@ -341,14 +341,11 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 				prs: params.prs,
 				limit: params.limit,
 			});
-			const payload = {
+			return stateQueryToolResult(result, params, {
 				snapshotFile: SNAPSHOT_FILE,
 				decisionsFile: DECISIONS_FILE,
 				snapshotWarning: benchResult.snapshotWarning,
-				...result,
-			};
-			const warning = benchResult.snapshotWarning ? `\nSnapshot freshness unavailable for PR Benches: ${benchResult.snapshotWarning}` : "";
-			return toolResult(`${formatStateQueryJson(payload)}${warning}`, payload);
+			});
 		},
 	});
 

@@ -127,6 +127,7 @@ domain-policy ownership and the external-input boundary.
   - `maglev-handoff-script` (executable scripts for operations performed outside sandboxed Pi)
   - `maglev-bug-triage` (issue numbers/URLs or free-text reports; conversation-only verdict, severity, and fix effort)
   - `maglev-pr-triage`
+  - `maglev-pr-data` (compact read-only snapshot discovery and focused evidence retrieval)
   - `maglev-pr-review-draft` (packages settled findings as prospective review JSON; never submits)
   - `maglev-pr-analysis-record` (durable SHA-attributed history of every PR analysis, including clean and incomplete outcomes, stored in decision observations)
   - `maglev-bench` (one lifecycle skill for branch and PR environments, including PR association and reset)
@@ -153,7 +154,34 @@ under the configured maintainer root.
 
 `maglev_companion_repos_resolve` resolves OBA companion repos under `<maintainer-root>/companion-repos`. `$OBA_WORKSPACE` no longer changes placement; external workspace repositories remain untouched. Resolution retains authorization to create missing companions through the shared checkout manager, using shallow clones with verified repository-local group sharing. Reference-only repos (`wayfinder`, `js-sdk`, mobile clients, and legacy Java) are cloned on first use and fast-forwarded when clean on `main`/`master`; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Tool warnings/notes should be carried into OBA API review reports as caveats.
 
-Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text so callers should not craft ad-hoc Python/JQ scripts to read state files.
+Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text through the owning tools. The `maglev-pr-data` skill permits compact read-only Bash/jq projections of the configured GitHub snapshot only; this exception does not extend to decisions, pending work or Bench files, or any writes. Freshness checks, coverage caveats and one-PR-per-analyst backlog triage remain required.
+
+### PR bulk-response compatibility
+
+**Breaking change:** `maglev_pr_state_query` and `maglev_pr_load_metadata` bulk
+responses may return fewer records than requested. Explicit/implicit `all`,
+`needs-inference`, and multiple supplied numbers are bulk, even with one match
+or a caller `limit: 1`. Only effective `numbers` selection with exactly one
+supplied number (including implied selection via `prs: [N]`) keeps the existing
+unrestricted response. Focused reads can still be large.
+
+Bulk text is parseable JSON, at most 51,200 UTF-8 bytes and 2,000 lines, including
+warnings and recovery guidance. Details contain the same bounded payload, not
+hidden omitted records. Records retain their order as a complete prefix; an
+oversized first record yields zero returned, not a partial record or later rows.
+Inspect `totalSelected`, `returned`, `truncated` and `truncationCauses` before
+assuming completeness. Causes are `caller-limit` and/or `output-limit`.
+State-query totals are before the caller limit (and include requested missing PRs);
+metadata totals count matched snapshot records. Existing missing-number fields
+and source identity remain available. Oversized auxiliary lists/warnings can be
+replaced by `{omitted: true, count: ..., reason: "output-limit"}` markers (`count`
+is present for lists); those fields are incomplete, not empty.
+
+For exhaustive coverage, follow `skills/maglev-pr-data/SKILL.md`: enumerate compact
+snapshot identities, retain the snapshot identity, and retrieve one PR at a time
+in the appropriate analyst context. Do not treat a bounded prefix as the backlog
+or use repeated bulk batches to bypass parent triage policy. This changes no
+selection/join/applicability logic, durable state, delegation or write ownership.
 
 Prospective reviews are canonical `pr-review` proposals in `state/pending-work.json`. `maglev_pr_review_draft_save` creates or updates the current pending review with retained history; `maglev_pr_review_draft_clear` discards it without deleting history; `maglev_pr_review_draft_list` and `maglev_pr_review_draft_load` read the same proposals as generic pending-work tools. Save returns `proposalId` and `pendingWorkFile`, not `outputPath`. Load/clear select by repository/PR or `proposalId`; list accepts repository/PR filters (repository defaults to OneBusAway/maglev). `/maglev-pr-review-draft [PR [owner/repo] | proposal-id]` opens the read-only viewer; press `d` to discuss it. Draft-file path inputs and per-PR file exports are retired.
 
@@ -551,6 +579,7 @@ The extension keeps Pi-specific adapter code separate from ordinary TypeScript f
 - `extensions/triage.ts` — metadata selection and needs-inference operations over loaded snapshot/decision state.
 - `extensions/triage-tool-results.ts` — model-visible selected metadata and compact decision/discovery outputs.
 - `extensions/queue-core.ts` — read-only queue grouping/formatting for `/maglev-prs` from snapshot, decisions, and PR Bench state.
+- `extensions/pr-response-budget.ts` — shared request classification and final UTF-8/line budgeting for complete bulk record prefixes.
 - `extensions/state-query.ts` — joined JSON state query for selected PRs so exact fields can enter model context without ad-hoc scripts.
 - `extensions/review-json.ts` — convenience review-draft save wrapper over canonical proposals.
 - `extensions/review-json-store.ts` — draft listing/loading/clearing, proposal selection, and Markdown formatting.
