@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { DEFAULT_MAINTAINER_ROOT, DISPLAY_NAME, INFO_COMMAND, PACKAGE_NAME, ROOT_ENV_VAR, STATUS_COMMAND, TRIAGE_AGENT, resolveMaintainerRoot } from "../extensions/identity.ts";
+import { DEFAULT_MAINTAINER_ROOT, DISPLAY_NAME, INFO_COMMAND, PACKAGE_NAME, ROOT_ENV_VAR, STATUS_COMMAND, PR_ANALYST, resolveMaintainerRoot } from "../extensions/identity.ts";
 import { MAINTAINER_ROOT, STATE_DIR } from "../extensions/paths.ts";
 
 const root = new URL("../", import.meta.url);
 
-test("manifest identity drives commands, configuration, and packaged triage agent", () => {
+test("manifest identity drives commands, configuration, and packaged analyst", () => {
 	const manifest = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
 	assert.equal(PACKAGE_NAME, manifest.name);
 	assert.equal(PACKAGE_NAME, "maglev-maintainer");
@@ -16,11 +16,10 @@ test("manifest identity drives commands, configuration, and packaged triage agen
 	assert.equal(STATUS_COMMAND, `${PACKAGE_NAME}-status`);
 	assert.equal(ROOT_ENV_VAR, "MAGLEV_MAINTAINER_ROOT");
 	assert.equal(DEFAULT_MAINTAINER_ROOT, `/var/lib/${PACKAGE_NAME}`);
-	const agent = readFileSync(new URL("agents/pr-triage-analyst.md", root), "utf8");
+	const agent = readFileSync(new URL("agents/pr-analyst.md", root), "utf8");
 	assert.ok(agent.includes(`package: ${PACKAGE_NAME}\n`));
-	const skill = readFileSync(new URL("skills/maglev-pr-triage/SKILL.md", root), "utf8");
-	assert.ok(skill.includes(TRIAGE_AGENT));
-	assert.ok(skill.includes("package.triageAgent"));
+	assert.equal(PR_ANALYST, `${PACKAGE_NAME}.${agent.match(/^name: (.+)$/m)![1]}`);
+	assert.doesNotMatch(agent, /^tools: .*subagent|^allowNestedSubagents: true/m);
 });
 
 test("root configuration supports explicit legacy settings without path discovery", () => {
@@ -36,7 +35,7 @@ test("packaged skills use current branding and keep their workflow names", () =>
 	for (const dir of readdirSync(new URL("skills/", root))) {
 		const skill = readFileSync(new URL(`skills/${dir}/SKILL.md`, root), "utf8");
 		assert.ok(!skill.includes("Maglev PR Maintainer"), dir);
-		assert.ok(!skill.includes("maglev-pr-maintainer.pr-triage-analyst"), dir);
+		assert.ok(!skill.includes("maglev-pr-maintainer.pr-"), dir);
 		assert.ok(skill.includes(`name: ${dir}\n`), dir);
 	}
 });

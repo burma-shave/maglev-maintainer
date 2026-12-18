@@ -27,7 +27,7 @@ not an override to repeat completed reviews.
    PR's snapshot head, not a checkout's unrelated HEAD. With explicitly authorized
    stale/offline metadata, disclose that current-head coverage is unverified.
 2. Get its exact decision observations via `maglev_pr_decisions` operation `get`.
-   A delegated read-only triage analyst instead uses
+   A read-only PR Analyst assigned to triage instead uses
    `maglev_pr_state_query({prs: [N]})` for that one PR. Compact decision `list`,
    `needs-inference`, a bucket, and presence/absence of a draft are **not** enough:
    they do not establish completed review coverage. Keep backlog facts in the
@@ -123,7 +123,13 @@ review completion or draft creation.
    locked read; put attempt-specific SHA, discussionUpdatedAt, snapshotFetchedAt,
    and superseded status in the observation itself. This mode merges observations
    under the lock and does not refresh evaluation time. Serialize saves in the
-   parent; read-only analysts return facts to the parent, which owns persistence.
+   maintainer-facing session, the sole owner of acceptance and persistence.
+   A read-only Investigator relays each analyst attempt, including follow-ups
+   and failures, unchanged to that session. Record scope, status, result, source
+   references, limitations and actual capture/head/human discussion basis for
+   each; state unknowns explicitly. Rejected recommendations and factual answers
+   without a queue evaluation use record-only, not a recommendation refresh.
+   Investigation advice is neither code-review coverage nor action authorization.
    Ordinary recommendation replacement is not a separate atomic caller-side
    get/merge/upsert transaction. Coordinate a single owner for competing queue
    updates; record-only is not a general structured/atomic-history redesign.

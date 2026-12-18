@@ -18,7 +18,8 @@ test("buildWorkspaceContext detects current PR Bench from cwd", () => {
 	assert.equal(context.maglevCheckout.path, "/var/lib/maglev-maintainer/checkouts/maglev");
 	assert.equal(context.package.name, "maglev-maintainer");
 	assert.equal(context.package.rootEnvVar, "MAGLEV_MAINTAINER_ROOT");
-	assert.equal(context.package.triageAgent, "maglev-maintainer.pr-triage-analyst");
+	assert.equal(context.package.prInvestigator, "maglev-maintainer.pr-investigator");
+	assert.equal(context.package.prAnalyst, "maglev-maintainer.pr-analyst");
 	assert.equal(context.package.statusCommand, "maglev-maintainer-status");
 	assert.equal(context.maglevCheckout.resolverTool, "maglev_checkout");
 	assert.equal(context.capabilities.checkoutTool, "maglev_checkout");

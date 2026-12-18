@@ -185,6 +185,37 @@ test("concurrent saveDecision calls are serialized so decisions are not lost", a
 	assert.deepEqual(file.decisions.map((decision) => decision.pr).sort((a, b) => a - b), [5, 6]);
 });
 
+test("investigation attempts retain their own attribution after snapshot advancement", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "maglev-investigation-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "decisions.json");
+	await writeDecisionsToFile(path, makeDecisionsFile([]));
+	const advanced = makeSnapshotPr({ number: 1, headOid: "c".repeat(40), discussionUpdatedAt: "2026-01-09T00:00:00Z" });
+	const deps = {
+		decisionsFile: path, loadDecisions: () => loadDecisionsFromFile(path),
+		writeDecisions: (file: ReturnType<typeof makeDecisionsFile>) => writeDecisionsToFile(path, file),
+		loadSnapshot: async () => makeSnapshotFile([advanced]),
+	};
+	const basis = { headOid: "a".repeat(40), snapshotFetchedAt: "2026-01-03T00:00:00Z", discussionUpdatedAt: "2026-01-02T00:00:00Z" };
+	const scope = "analysis: at=2026-01-08T00:00:00Z; type=manual-investigation; scope=v2 empty limit";
+	const success = `${scope}; status=completed; result=400; evidence=R1; validation=proposal only; sha=${basis.headOid}; snapshotFetchedAt=${basis.snapshotFetchedAt}; discussionUpdatedAt=${basis.discussionUpdatedAt}`;
+	const accepted = await saveDecision(1, { mode: "recommendation", bucket: "watch", reason: "waiting on clarification", basis, observations: [success] }, deps);
+	assert.deepEqual(accepted.basis, basis);
+	const persisted = (await getDecision(1, deps)).decision!;
+	assert.deepEqual(persisted.basis, { ...basis, meaningfulUpdatedAt: undefined });
+	const history = [success];
+	for (const attempt of [
+		`${scope}; status=completed; result=rejected 200; evidence=T1; validation=omitted input; sha=${"b".repeat(40)}; snapshotFetchedAt=2026-01-05T00:00:00Z; discussionUpdatedAt=unknown`,
+		`${scope}; status=failed; result=unknown; evidence=load; validation=timeout; sha=unknown; snapshotFetchedAt=unknown; discussionUpdatedAt=unknown`,
+	]) {
+		await saveDecision(1, { mode: "record-only", bucket: "review", reason: "not accepted", observations: [attempt] }, deps);
+		history.push(attempt);
+		const saved = (await getDecision(1, deps)).decision!;
+		assert.deepEqual(saved, { ...persisted, observations: history });
+		assert.equal(assessRecommendation(advanced, saved).status, "superseded");
+	}
+});
+
 test("recorded unsuccessful attempts cannot refresh stale or unknown recommendations", async (t) => {
 	const root = await mkdtemp(join(tmpdir(), "maglev-attempts-"));
 	t.after(() => rm(root, { recursive: true, force: true }));

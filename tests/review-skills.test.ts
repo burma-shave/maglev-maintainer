@@ -56,7 +56,8 @@ test("all PR analysis entry points require durable result handoff", async () => 
 	}
 	const history = await skill("maglev-pr-analysis-record");
 	assert.match(history, /failed, incomplete, and blocked analyses/);
-	assert.match(history, /Serialize saves in the\s+parent/);
+	assert.match(history, /Serialize saves in the\s+maintainer-facing session, the sole owner of acceptance and persistence/);
+	assert.match(history, /read-only Investigator relays each analyst attempt/);
 	assert.match(history, /shaSource=<provenance>/);
 	const draft = await skill("maglev-pr-review-draft");
 	assert.match(draft, /Deleting a draft does not delete/);
@@ -80,8 +81,7 @@ test("pre-launch history guardrail prevents redundant review selection and dispa
 	assert.match(triage, /with or without findings/);
 	assert.match(triage, /choose other eligible PRs/);
 	assert.match(triage, /pass the guardrail evidence to review children/);
-	const analyst = await readFile(new URL("../agents/pr-triage-analyst.md", import.meta.url), "utf8");
-	assert.match(analyst, /always load exact saved analysis observations/);
-	assert.match(analyst, /"reviewHistory"/);
-	assert.match(analyst, /after successfully inspecting exact analysis observations/);
+	assert.match(triage, /always load exact saved analysis observations/);
+	assert.match(triage, /`reviewHistory`/);
+	assert.match(triage, /after successfully inspecting exact analysis observations/);
 });

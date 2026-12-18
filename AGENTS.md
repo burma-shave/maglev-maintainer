@@ -180,10 +180,28 @@ Example:
 
 ## Workflow responsibilities
 
+### Commissioning an investigation
+
+For an authorized multi-PR question, agree the objective, scope, constraints,
+budget and authorized sources. Check staleness and handle required refresh in
+the maintainer-facing session before dispatch. Supply workspace `package.prInvestigator`
+in a fresh context with that brief, snapshot identity and compact candidate rows
+from `maglev-pr-data` (including selection limits), not histories. Authorize only
+bounded delegation to `package.prAnalyst`. Check depth as described in README.
+The Investigator selects within scope and plans questions; the maintainer-facing
+session alone accepts results and records attempts. Do not broaden scope on links.
+
+### Direct PR questions
+
+When authorized, use workspace `package.prAnalyst` directly in a fresh context
+with one target, authorized references, snapshot identity, questions and criteria.
+No nesting or triage classification is necessary. Keep refresh, acceptance and
+required records in the maintainer-facing session.
+
 ### Triage
 
 Use compact needs-inference/decision outputs in the parent. Delegate one PR per
-fresh-context `maglev-maintainer.pr-triage-analyst`; that child loads only its
+fresh-context `maglev-maintainer.pr-analyst`; that child loads only its
 assigned PR using `maglev_pr_load_metadata` and returns a recommendation/basis.
 The parent owns ordering, decisions, persistence, and final acceptance. Intentional
 focused parent inspection of one selected PR remains supported. Do not use live

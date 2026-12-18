@@ -17,7 +17,7 @@ The package is now `maglev-maintainer` (Maglev Maintainer). Package-wide command
 are `/maglev-maintainer-info` and `/maglev-maintainer-status`; PR-specific tool,
 command, and skill names were preserved by the package rename; the tool naming
 migration below is a separate API change. The triage agent is now
-`maglev-maintainer.pr-triage-analyst`; update any agent model overrides accordingly.
+`maglev-maintainer.pr-analyst`; update any agent model overrides accordingly.
 Reload Pi after updating. Local-path installs keep working from the same checkout;
 this change does not rename the repository directory or modify Pi settings.
 
@@ -146,7 +146,8 @@ domain-policy ownership and the external-input boundary.
   - `oba-api-pr-spec-review`
   - `oba-wiki-spec-update`
 - Agents (requires `pi-subagents`):
-  - `maglev-maintainer.pr-triage-analyst` — read-only per-PR snapshot analysis, returning a compact triage recommendation in a fresh context
+  - `maglev-maintainer.pr-investigator` — read-only coordination across PRs; only this role delegates to analysts
+  - `maglev-maintainer.pr-analyst` — read-only answers about one PR in a fresh context
 Bench lifecycle is implemented directly in the package, not through legacy
 `prrs-*` scripts. Generated privileged handoff scripts live outside package source
 under the configured maintainer root.
@@ -420,12 +421,43 @@ not bypass commit protection. `removeCheckout: false` stops tmux without deletin
 work/artifacts. CLI equivalents are `--allow-dirty`, `--allow-local-commits`,
 `--allow-stale`, and `--keep-checkout`. Identity/path errors remain refusals.
 
+## PR investigation setup
+
+Load the package and `pi-subagents`, reload, enable subagents and check both
+workspace identities with `subagent({action: "list", capabilities: true})`.
+Check the launching runtime's inherited limit, `PI_SUBAGENT_MAX_DEPTH` and
+`maxSubagentDepth` in subagent settings (default 2); agent overrides can only
+tighten the limit. Confirm with a fixture launch: parent → Investigator → Analyst
+requires depth 2; direct analysis needs 1. Report blocked targets if nesting
+fails rather than importing histories or assuming the configured limit wins.
+
+Commission `package.prInvestigator` with an objective, scope, constraints,
+authorized references and compact discovery rows after checking freshness and
+handling any required refresh yourself. Resume its latest run for refinements;
+it reuses answers and resumes only analysts needed to resolve gaps. If expired,
+give a new Investigator the objective, constraints, prior findings and references.
+Ask it to distinguish reconstruction gaps, changed evidence and corrections.
+
+## Direct PR questions
+
+For an authorized single-PR inquiry, call `package.prAnalyst` from workspace
+context directly with `context: "fresh"`. No nested delegation is required.
+Supply the PR, authorized evidence references, snapshot identity, questions,
+time frame and constraints. Ask for a recommendation only when needed.
+The maintainer-facing session handles refresh and required analysis history.
+
+For a follow-up, resume the same analyst with `subagent({action: "resume",
+id, message})` using its latest run ID. Keep the original evidence unless you
+request an update; ask what changed and distinguish corrections from new facts.
+If expired, give a fresh analyst the same target, relevant exchange and evidence
+references. Require reconstruction or explicit gaps, never silent substitution.
+
 ## Delegated PR triage
 
 The `maglev-pr-triage` skill delegates each selected PR's detailed discussion,
-review, commit, and blocker analysis to `maglev-maintainer.pr-triage-analyst`.
-The parent passes only the PR number, snapshot identity, as-of timestamp, cwd,
-and maintainer constraints—not the full PR metadata or parent transcript. The
+review, commit, and blocker analysis to `maglev-maintainer.pr-analyst`.
+The parent passes the triage assignment, PR number, snapshot identity, as-of
+timestamp, cwd and maintainer constraints—not the full PR metadata or parent transcript. The
 analyst retrieves only its assigned PR through the deterministic tools and
 returns a compact recommendation with action, evidence, readiness, confidence,
 and decision basis. The parent orders the queue and saves accepted decisions
@@ -436,7 +468,7 @@ Install/load `pi-subagents` alongside this package. Agent discovery uses
 `pi.subagents.agents` in `package.json`; run `/reload` after resource changes.
 The agent explicitly loads this package's extension for its read-only tool
 allowlist. It inherits the deployment's model choice; configure
-`subagents.agentOverrides.maglev-maintainer.pr-triage-analyst.model` in Pi
+`subagents.agentOverrides.maglev-maintainer.pr-analyst.model` in Pi
 settings to choose a different analysis model. Multiple PRs use bounded fresh
 context fanout (at most three active analysts). If delegation is unavailable,
 triage reports the blocker rather than silently loading every PR into the parent.
