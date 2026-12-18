@@ -474,6 +474,8 @@ Commands:
 
 ## Current TUI and planned queue UI
 
+The [contribution management vision](contribution-management-vision.md) explores how attention, disposition and policy alignment could relate across issues and PRs. It is not a specification of the current queue or a UI roadmap.
+
 The current TUI is a deterministic client of the same functions/tools:
 
 - `/maglev-prs` joins snapshot + decisions + PR Bench status as a read-only transcript report. Its TRIAGE group uses the shared stale/missing-decision calculation, not an interactive tab.
