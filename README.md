@@ -433,7 +433,12 @@ fails rather than importing histories or assuming the configured limit wins.
 
 Commission `package.prInvestigator` with an objective, scope, constraints,
 authorized references and compact discovery rows after checking freshness and
-handling any required refresh yourself. For refinements, use the Investigator’s
+handling any required refresh yourself. The Investigator uses inline answers
+when sufficient. If a preview omits material evidence or attribution, it reads
+the Analyst’s saved final answer using the output path from `pi-subagents`.
+This restriction on `read` is an agent instruction, not a filesystem sandbox.
+
+For refinements, use the Investigator’s
 latest run ID, not its mission ID. A resumed Investigator may remember an answer
 but be unable to locate the original Analyst. It checks availability first, then
 resumes the relevant Analyst or, if authorized and within budget, gives a fresh

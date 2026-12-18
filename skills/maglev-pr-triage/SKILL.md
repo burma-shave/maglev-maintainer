@@ -75,7 +75,7 @@ A saved-queue-only summary may skip delegation only when no missing/stale decisi
 
 Ask: Who owes the next step? Recommend a bucket, priority (0–9, higher is more urgent), concrete action and rationale. Supply the Buckets and Maintainer-attention prioritization sections below or direct the analyst to those sections of this skill by advertised absolute path. Do not delegate the orchestration steps. Trace unanswered requests, later commits, chase dates, explicit holds, pins, checks, draft, conflicts and stack dependencies. Explain wait judgments as of the supplied date; do not invent a deadline. Green checks and bot approval do not prove merge safety.
 
-Request one compact object (aim for 350 words; unknowns null):
+Request one compact object (aim for 1,500 characters; unknowns null). Put the recommendation when available, status, PR and basis first. Preserve all required fields even when the answer needs more space:
 
 - `status`, `pr`, title, URL, scope, `basis` (evaluated snapshotFetchedAt, meaningfulUpdatedAt, full headOid and human discussionUpdatedAt), decisive `evidence` with actor/date links, `confidence`, `caveats` and warnings.
 - `recommendation` (bucket, priority, durable reason and dated observations), `action`, attention category, age and waiting since, `readiness` (draft, merge state, bad checks, blockers, human versus bot review, supported scope/effort), `needsParentConfirmation` for pin or user overrides. Use absolute dates. For blocked or incomplete attempts omit recommendation and identify the next check.
