@@ -433,9 +433,13 @@ fails rather than importing histories or assuming the configured limit wins.
 
 Commission `package.prInvestigator` with an objective, scope, constraints,
 authorized references and compact discovery rows after checking freshness and
-handling any required refresh yourself. Resume its latest run for refinements;
-it reuses answers and resumes only analysts needed to resolve gaps. If expired,
-give a new Investigator the objective, constraints, prior findings and references.
+handling any required refresh yourself. For refinements, use the Investigator’s
+latest run ID, not its mission ID. A resumed Investigator may remember an answer
+but be unable to locate the original Analyst. It checks availability first, then
+resumes the relevant Analyst or, if authorized and within budget, gives a fresh
+Analyst the same PR, exchange and evidence basis. It reports the fallback or
+blocker explicitly. If the Investigator itself expires, give a new Investigator
+the objective, constraints, prior findings and references.
 Ask it to distinguish reconstruction gaps, changed evidence and corrections.
 
 ## Direct PR questions

@@ -24,7 +24,11 @@ Use bounded batches (at most three active analysts, fewer if constrained), one f
 
 ## Follow-ups
 
-Reuse relevant answers. Resume only analysts needed to close material gaps with `subagent({action: "resume", id, message})` and the latest run ID. If expired, give a fresh analyst its target, relevant exchange and references. Never extrapolate across versions. As a replacement Investigator, reconstruct from the objective, prior findings and references, identifying recovered evidence and unrecoverable gaps. Keep the original basis unless an update is requested. Separate new captures and their effect from reasoning corrections on unchanged evidence.
+Reuse relevant answers. Resume only analysts needed to close material gaps. Retain each PR’s latest run ID (not the mission ID) when available. Check `subagent({action: "status", id})` for the intended Analyst and PR before `subagent({action: "resume", id, message})`. Keep the new run ID. A resumed Investigator may retain the conversation but lack access to earlier nested runs.
+
+If no run ID is available, lookup cannot find the completed Analyst, or resume rejects eligibility, use one fresh Analyst for that PR only if authorized and within budget. Label it as a fallback, explain why, and supply the same target, relevant exchange, authorized references, original snapshot and revision, and focused question. Require reconstruction or explicit gaps. If fresh launches are forbidden, the budget is exhausted, or a prior attempt may still be running, report the blocker instead of launching a replacement. Report blocked and fallback attempts separately.
+
+Never extrapolate across versions. As a replacement Investigator, reconstruct from the objective, prior findings and references, identifying recovered evidence and unrecoverable gaps. Keep the original basis unless an update is requested. Separate new captures and their effect from reasoning corrections on unchanged evidence.
 
 ## Synthesis
 

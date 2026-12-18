@@ -39,6 +39,18 @@ test("follow-ups recover evidence and target only material gaps", () => {
 	assert.match(investigator, /Empty and omitted parameters differ/);
 });
 
+test("Investigator distinguishes a missing nested run from permission to replace it", () => {
+	const followUps = investigator.split("## Follow-ups")[1].split("## Synthesis")[0];
+	assert.match(followUps, /latest run ID \(not the mission ID\)/);
+	assert.match(followUps, /action: "status".*intended Analyst and PR.*action: "resume"/);
+	assert.match(followUps, /lookup cannot find the completed Analyst/);
+	assert.match(followUps, /one fresh Analyst for that PR only if authorized and within budget/);
+	assert.match(followUps, /relevant exchange, authorized references, original snapshot and revision/);
+	assert.match(followUps, /reconstruction or explicit gaps/);
+	assert.match(followUps, /fresh launches are forbidden.*may still be running.*report the blocker/);
+	assert.match(followUps, /Report blocked and fallback attempts separately/);
+});
+
 test("analyst answers the assignment and preserves evidence gaps per attempt", () => {
 	for (const rule of [
 		"Lead with the answer", "never invent a deadline", "reported fix is not verification",
