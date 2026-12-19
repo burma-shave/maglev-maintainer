@@ -90,7 +90,7 @@ reports, never canonical workflow state.
   GitHub-derived meaningful activity/stack metadata.
 - Check snapshot staleness before metadata-dependent work; refresh when needed
   unless live GitHub calls are prohibited.
-- `skills/maglev-pr-data/SKILL.md` permits compact read-only Bash/jq snapshot
+- `skills/maglev-pr-triage/SKILL.md` permits compact read-only parent Bash/jq snapshot
   discovery only. Other canonical state reads use owning tools; all writes remain
   tool-owned. This does not change backlog delegation or analysis-history policy.
 
@@ -207,6 +207,7 @@ required records in the maintainer-facing session.
 Use compact needs-inference/decision outputs in the parent. Delegate one PR per
 fresh-context `maglev-maintainer.pr-analyst`; that child loads only its
 assigned PR using `maglev_pr_load_metadata` and returns a recommendation/basis.
+Supply criteria and required output directly; analysts do not load skills.
 The parent owns ordering, decisions, persistence, and final acceptance. Intentional
 focused parent inspection of one selected PR remains supported. Do not use live
 `gh` calls for normal snapshot triage or bulk-load discussions into the parent.

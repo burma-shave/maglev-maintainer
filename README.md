@@ -130,7 +130,6 @@ domain-policy ownership and the external-input boundary.
   - `maglev-handoff-script` (executable scripts for operations performed outside sandboxed Pi)
   - `maglev-bug-triage` (issue numbers/URLs or free-text reports; conversation-only verdict, severity, and fix effort)
   - `maglev-pr-triage`
-  - `maglev-pr-data` (compact read-only snapshot discovery and focused evidence retrieval)
   - `maglev-pr-review-draft` (packages settled findings as prospective review JSON; never submits)
   - `maglev-pr-analysis-record` (durable SHA-attributed history of every PR analysis, including clean and incomplete outcomes, stored in decision observations)
   - `maglev-bench` (one lifecycle skill for branch and PR environments, including PR association and reset)
@@ -159,7 +158,7 @@ under the configured maintainer root.
 
 `maglev_companion_repos_resolve` resolves OBA companion repos under `<maintainer-root>/companion-repos`. `$OBA_WORKSPACE` no longer changes placement; external workspace repositories remain untouched. Resolution retains authorization to create missing companions through the shared checkout manager, using shallow clones with verified repository-local group sharing. Reference-only repos (`wayfinder`, `js-sdk`, mobile clients, and legacy Java) are cloned on first use and fast-forwarded when clean on `main`/`master`; editable `maglev.wiki` is cloned on first use but not pulled automatically after that. Tool warnings/notes should be carried into OBA API review reports as caveats.
 
-Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text through the owning tools. The `maglev-pr-data` skill permits compact read-only Bash/jq projections of the configured GitHub snapshot only; this exception does not extend to decisions, pending work or Bench files, or any writes. Freshness checks, coverage caveats and one-PR-per-analyst backlog triage remain required.
+Current PR queue support is read-only: `/maglev-prs` joins the GitHub snapshot, durable decisions, stale/missing decision detection, and local PR Bench status into a session report. Optional PR-number arguments filter the queue. Reports are stored as TUI-only custom entries and do not enter model context. Use `maglev_pr_state_query` when the assistant needs exact joined state in model context; it returns selected snapshot, decision, needs-inference, and PR Bench fields as JSON text through the owning tools. The `maglev-pr-triage` skill permits compact read-only Bash/jq projections of the configured GitHub snapshot only; this exception does not extend to decisions, pending work or Bench files, or any writes. Freshness checks, coverage caveats and one-PR-per-analyst backlog triage remain required.
 
 ### PR bulk-response compatibility
 
@@ -182,8 +181,8 @@ and source identity remain available. Oversized auxiliary lists/warnings can be
 replaced by `{omitted: true, count: ..., reason: "output-limit"}` markers (`count`
 is present for lists); those fields are incomplete, not empty.
 
-For exhaustive coverage, follow `skills/maglev-pr-data/SKILL.md`: enumerate compact
-snapshot identities, retain the snapshot identity, and retrieve one PR at a time
+For exhaustive captured coverage, follow `skills/maglev-pr-triage/SKILL.md`:
+enumerate PR numbers, retain the repository and capture time, and retrieve one PR at a time
 in the appropriate analyst context. Do not treat a bounded prefix as the backlog
 or use repeated bulk batches to bypass parent triage policy. This changes no
 selection/join/applicability logic, durable state, delegation or write ownership.
@@ -480,8 +479,11 @@ Issue answers and linked leads are not PR analysis or durable issue records.
 For an authorized single-PR inquiry, call `package.prAnalyst` from workspace
 context directly with `context: "fresh"`. No nested delegation is required.
 Supply the PR, authorized evidence references, snapshot identity, questions,
-time frame and constraints. Ask for a recommendation only when needed.
-The maintainer-facing session handles refresh and required analysis history.
+time frame and constraints. Whether called directly or through the Investigator,
+the analyst works without skills. Factual questions need no queue classification.
+For recommendations, supply criteria directly, not skill paths. Specify when
+only supplied evidence is authorized or stale offline use is permitted.
+The maintainer-facing session handles refresh, acceptance and required analysis history.
 
 For a follow-up, resume the same analyst with `subagent({action: "resume",
 id, message})` using its latest run ID. Keep the original evidence unless you
@@ -493,7 +495,8 @@ references. Require reconstruction or explicit gaps, never silent substitution.
 
 The `maglev-pr-triage` skill delegates each selected PR's detailed discussion,
 review, commit, and blocker analysis to `maglev-maintainer.pr-analyst`.
-The parent passes the triage assignment, PR number, snapshot identity, as-of
+The parent includes bucket definitions, applicable prioritization rules, expected
+output and any review-history checks in the assignment. Pass PR number, snapshot identity, as-of
 timestamp, cwd and maintainer constraints—not the full PR metadata or parent transcript. The
 analyst retrieves only its assigned PR through the deterministic tools and
 returns a compact recommendation with action, evidence, readiness, confidence,

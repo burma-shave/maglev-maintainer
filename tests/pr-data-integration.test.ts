@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { makeSnapshotFile, makeSnapshotPr } from "../testdata/fixtures.ts";
+import { makeDecision, makeDecisionsFile, makeSnapshotFile, makeSnapshotPr } from "../testdata/fixtures.ts";
 import { fitsPrResponse } from "../extensions/pr-response-budget.ts";
 
-test("isolated Pi discovers PR data skill and recovers bounded bulk through focused tools offline", async (t) => {
+test("isolated Pi discovers triage and recovers bounded bulk through focused tools offline", async (t) => {
 	const install = process.env.PI_MANAGED_INSTALL_ROOT;
 	if (!install) { t.skip("Pi installation unavailable; isolated extension validation required separately"); return; }
 	const version = (await readFile(join(install, "current-version"), "utf8")).trim();
@@ -38,9 +38,12 @@ test("isolated Pi discovers PR data skill and recovers bounded bulk through focu
 	}))), fetchedAt: new Date().toISOString() };
 	const snapshotFile = join(root, "state", "github-snapshot.json");
 	await writeFile(snapshotFile, JSON.stringify(snapshot));
+	const triaged = makeDecision(1, { basis: { snapshotFetchedAt: snapshot.fetchedAt, meaningfulUpdatedAt: snapshot.pullRequests[0].meaningfulUpdatedAt } });
+	await writeFile(join(root, "state", "decisions.json"), JSON.stringify(makeDecisionsFile([triaged])));
 	const skills = loadSkills({ cwd: temp, agentDir: join(temp, "agent"), skillPaths: [new URL("../skills", import.meta.url).pathname], includeDefaults: false });
 	assert.deepEqual(skills.diagnostics, []);
-	const skill = skills.skills.find((entry: { name: string }) => entry.name === "maglev-pr-data");
+	assert.ok(!skills.skills.some((entry: { name: string }) => entry.name === "maglev-pr-data"));
+	const skill = skills.skills.find((entry: { name: string }) => entry.name === "maglev-pr-triage");
 	assert.ok(skill);
 	const skillText = await readFile(skill.filePath, "utf8");
 	const loaded = await loadExtensions([new URL("../extensions/index.ts", import.meta.url).pathname], temp);
@@ -52,18 +55,17 @@ test("isolated Pi discovers PR data skill and recovers bounded bulk through focu
 	assert.equal(context.details.state.snapshotFile, snapshotFile);
 	const freshness = await call("maglev_pr_snapshot_staleness");
 	assert.equal(freshness.details.shouldRefresh, false);
-	// Execute the actual documented fixed filters against the isolated snapshot.
-	const examples = [...skillText.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((match) => match[1]);
-	assert.equal(examples.length, 4);
-	for (const example of examples) {
-		const output = execFileSync("bash", ["-c", example], { env: { ...process.env, snapshot_file: snapshotFile }, encoding: "utf8" });
-		assert.ok(!output.includes("OFFLINE_DISCUSSION"));
-		const projected = JSON.parse(output);
-		assert.equal(projected.repo, snapshot.repo);
-		assert.equal(projected.fetchedAt, snapshot.fetchedAt);
-		if (example.includes("numbers: [.pullRequests[].number]")) assert.deepEqual(projected.numbers, snapshot.pullRequests.map((pr) => pr.number));
-	}
+	// Execute the documented command, including PR 1 despite its saved decision.
+	const example = skillText.match(/```bash\n([\s\S]*?)\n```/)![1];
+	const output = execFileSync("bash", ["-c", example], {
+		env: { ...process.env, snapshot_file: context.details.state.snapshotFile }, encoding: "utf8",
+	});
+	assert.deepEqual(JSON.parse(output), {
+		repo: snapshot.repo, fetchedAt: snapshot.fetchedAt, numbers: snapshot.pullRequests.map((pr) => pr.number),
+	});
 	for (const name of ["maglev_pr_state_query", "maglev_pr_load_metadata"]) {
+		const { description, promptSnippet, promptGuidelines } = tools.get(name).definition;
+		assert.doesNotMatch([description, promptSnippet, ...promptGuidelines].join(" "), /maglev-pr-data|SKILL\.md/);
 		for (const params of [{}, { selection: "all" }, { selection: "needs-inference" }, { prs: [1, 2] }, { selection: "all", limit: 1 }]) {
 			if (name === "maglev_pr_load_metadata" && "limit" in params) continue;
 			const result = await call(name, params);
@@ -74,7 +76,8 @@ test("isolated Pi discovers PR data skill and recovers bounded bulk through focu
 			assert.equal(payload.returned, 0);
 			assert.ok(payload.totalSelected > 0);
 			assert.equal(payload.truncated, true);
-			assert.ok(payload.recovery);
+			assert.match(payload.recovery, /empty.*compact PR numbers.*state\.snapshotFile.*freshness.*prs: \[N\].*repo and snapshotFetchedAt/);
+			assert.ok(promptGuidelines.includes(payload.recovery));
 			assert.ok(!JSON.stringify(result).includes("OFFLINE_DISCUSSION"));
 		}
 		const focused = await call(name, { prs: [1] });

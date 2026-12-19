@@ -17,7 +17,7 @@ export function fitsPrResponse(text: string): boolean {
 		&& text.split("\n").length <= PR_RESPONSE_MAX_LINES;
 }
 
-const recovery = "Use maglev-pr-data for compact snapshot identity enumeration, then retrieve each PR with prs: [N]. Check snapshot identity and do not assume this prefix is exhaustive.";
+export const PR_RECOVERY = "A truncated prefix can be empty. The parent can enumerate compact PR numbers from maglev_workspace_context state.snapshotFile after checking freshness. Retrieve one assigned PR with prs: [N] and verify repo and snapshotFetchedAt against the original capture.";
 
 // Presentation only: domain selection, ordering, joins and counts are unchanged.
 export function budgetPrResponse<T>(
@@ -33,7 +33,7 @@ export function budgetPrResponse<T>(
 		returned: count,
 		truncated: callerLimited || outputLimited,
 		truncationCauses: [callerLimited ? "caller-limit" : undefined, outputLimited ? "output-limit" : undefined].filter(Boolean),
-		...(callerLimited || outputLimited ? { recovery } : {}),
+		...(callerLimited || outputLimited ? { recovery: PR_RECOVERY } : {}),
 		[recordKey]: records.slice(0, count),
 	});
 	let aux = auxiliary;

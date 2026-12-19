@@ -1,4 +1,5 @@
 import { DISPLAY_NAME, INFO_COMMAND, STATUS_COMMAND } from "./identity.ts";
+import { PR_RECOVERY } from "./pr-response-budget.ts";
 import { MAGLEV_TOOL_NAMESPACE } from "./tool-namespace.ts";
 import { formatMaglevCheckout, resolveMaglevCheckout } from "./maglev-checkout.ts";
 import { registerPolicyProgressTool } from "./policy-progress-tools.ts";
@@ -314,7 +315,7 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		label: "Maglev PR Load Metadata",
 		description: "Read PR facts and snapshot identity. Bulk JSON is limited to 51,200 UTF-8 bytes/2,000 lines; check totalSelected (matched records), returned, truncated and truncationCauses. Explicit single-number requests preserve full discussions, reviews and commits without bulk limits. No live GitHub calls.",
 		promptSnippet: "Load PR facts from the local Maglev PR snapshot by number, all PRs, or needs-inference selection.",
-		promptGuidelines: ["Use maglev_pr_load_metadata for Maglev PR inference instead of calling gh directly.", "For backlog triage, delegate one PR per fresh-context analyst; keep the parent on compact needs-inference and decision-list output. Focused parent inspection of an intentionally selected PR remains available."],
+		promptGuidelines: [PR_RECOVERY, "Use maglev_pr_load_metadata for Maglev PR inference instead of calling gh directly.", "For backlog triage, delegate one PR per fresh-context analyst; keep the parent on compact needs-inference and decision-list output. Focused parent inspection of an intentionally selected PR remains available."],
 		parameters: LoadMetadataParamsSchema,
 		async execute(_toolCallId, params) {
 			const result = await loadPrMetadata(params, { loadSnapshot, loadDecisions });
@@ -327,9 +328,10 @@ export default function maglevMaintainer(pi: ExtensionAPI) {
 		namespace: MAGLEV_TOOL_NAMESPACE,
 		label: "Maglev PR State Query",
 		description: "Read joined PR snapshot, decision, applicability and Bench state. Bulk JSON is limited to 51,200 UTF-8 bytes/2,000 lines; check totalSelected, returned, truncated and truncationCauses. Explicit single-number requests remain unrestricted. No live GitHub calls.",
-		promptSnippet: "Query joined Maglev PR state through tools; compact snapshot-only discovery uses maglev-pr-data.",
+		promptSnippet: "Query joined Maglev PR snapshot, decision and Bench state through tools.",
 		promptGuidelines: [
-			"Use maglev_pr_state_query for exact joined PR state, not shell inspection of decision or Bench files. For compact read-only snapshot Bash/jq projections, follow maglev-pr-data.",
+			"Use maglev_pr_state_query for exact joined PR state, not shell inspection of decision or Bench files.",
+			PR_RECOVERY,
 			"Use prs to keep output focused, or selection needs-inference for stale/missing decisions.",
 		],
 		parameters: StateQueryParamsSchema,
