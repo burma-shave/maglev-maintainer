@@ -1,6 +1,6 @@
 import { isAbsolute, relative, sep } from "node:path";
 import { REPO } from "./constants.ts";
-import { DISPLAY_NAME, PACKAGE_NAME, ROOT_ENV_VAR, INFO_COMMAND, STATUS_COMMAND, PR_ANALYST, PR_INVESTIGATOR } from "./identity.ts";
+import { DISPLAY_NAME, PACKAGE_NAME, ROOT_ENV_VAR, INFO_COMMAND, STATUS_COMMAND, ISSUE_ANALYST, PR_ANALYST, INVESTIGATOR } from "./identity.ts";
 import type { Storage } from "./storage.ts";
 import { runtimeIdentity } from "./api-runtime.ts";
 import { validBenchId, type BenchDefinition } from "./bench-registry.ts";
@@ -49,8 +49,9 @@ export function buildWorkspaceContext(input: WorkspaceContextInput, storage: Sto
 			rootEnvVar: ROOT_ENV_VAR,
 			infoCommand: INFO_COMMAND,
 			statusCommand: STATUS_COMMAND,
+			issueAnalyst: ISSUE_ANALYST,
 			prAnalyst: PR_ANALYST,
-			prInvestigator: PR_INVESTIGATOR,
+			investigator: INVESTIGATOR,
 		},
 		repo: REPO,
 		cwd,
@@ -153,8 +154,9 @@ export function formatWorkspaceContext(context: ReturnType<typeof buildWorkspace
 	const lines = [
 		`${DISPLAY_NAME} workspace context`,
 		`Repo: ${context.repo}`,
+		`Issue Analyst: ${context.package.issueAnalyst}`,
 		`PR Analyst: ${context.package.prAnalyst}`,
-		`PR Investigator: ${context.package.prInvestigator}`,
+		`Investigator: ${context.package.investigator}`,
 		`Maintainer root: ${context.maintainerRoot}`,
 		context.cwd ? `Current directory: ${context.cwd}` : undefined,
 		context.benches.currentPr ? `Current PR Bench: #${context.benches.currentPr} at ${context.benches.currentCheckoutPath}` : context.benches.currentBenchId ? `Current Bench: ${context.benches.currentBenchId} at ${context.benches.currentCheckoutPath}` : "Current Bench: not detected from cwd",

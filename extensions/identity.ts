@@ -9,7 +9,8 @@ export const ROOT_ENV_VAR = `${PACKAGE_NAME.toUpperCase().replaceAll("-", "_")}_
 export const DEFAULT_MAINTAINER_ROOT = `/var/lib/${PACKAGE_NAME}`;
 export const INFO_COMMAND = `${PACKAGE_NAME}-info`;
 export const STATUS_COMMAND = `${PACKAGE_NAME}-status`;
-export const PR_INVESTIGATOR = `${PACKAGE_NAME}.pr-investigator`;
+export const INVESTIGATOR = `${PACKAGE_NAME}.investigator`;
+export const ISSUE_ANALYST = `${PACKAGE_NAME}.issue-analyst`;
 export const PR_ANALYST = `${PACKAGE_NAME}.pr-analyst`;
 
 export function resolveMaintainerRoot(env: Record<string, string | undefined> = process.env): string {

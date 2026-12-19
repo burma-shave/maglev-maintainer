@@ -182,14 +182,18 @@ Example:
 
 ### Commissioning an investigation
 
-For an authorized multi-PR question, agree the objective, scope, constraints,
-budget and authorized sources. Check staleness and handle required refresh in
-the maintainer-facing session before dispatch. Supply workspace `package.prInvestigator`
-in a fresh context with that brief, snapshot identity and compact candidate rows
-from `maglev-pr-data` (including selection limits), not histories. Authorize only
-bounded delegation to `package.prAnalyst`. Check depth as described in README.
-The Investigator selects within scope and plans questions; the maintainer-facing
-session alone accepts results and records attempts. Do not broaden scope on links.
+Use workspace `package.investigator` (the former PR-only coordinator was renamed)
+in a fresh context for authorized issue, PR or mixed investigations. Give the
+objective, scope, constraints and authorized sources. Check depth as described
+in README. For snapshot work, handle freshness and required refresh before
+dispatch and supply the snapshot identity. Issue-only work needs no PR refresh.
+Optionally restrict candidates; do not forward histories. Authorize bounded
+delegation to `package.issueAnalyst` for open or closed issues and `package.prAnalyst`
+for open PRs. Closed and merged PRs are unexamined leads only. The parent alone
+accepts results and records actual PR attempts, not issue answers or discovery hits.
+
+For one issue, call `package.issueAnalyst` directly in a fresh context with the
+issue, questions and authorized evidence. Resume the same analyst for follow-ups.
 
 ### Direct PR questions
 

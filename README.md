@@ -146,7 +146,8 @@ domain-policy ownership and the external-input boundary.
   - `oba-api-pr-spec-review`
   - `oba-wiki-spec-update`
 - Agents (requires `pi-subagents`):
-  - `maglev-maintainer.pr-investigator` — read-only coordination across PRs; only this role delegates to analysts
+  - `maglev-maintainer.investigator` — read-only coordination across issues and PRs; only this role delegates to analysts
+  - `maglev-maintainer.issue-analyst` — read-only answers about one open or closed issue
   - `maglev-maintainer.pr-analyst` — read-only answers about one PR in a fresh context
 Bench lifecycle is implemented directly in the package, not through legacy
 `prrs-*` scripts. Generated privileged handoff scripts live outside package source
@@ -421,9 +422,14 @@ not bypass commit protection. `removeCheckout: false` stops tmux without deletin
 work/artifacts. CLI equivalents are `--allow-dirty`, `--allow-local-commits`,
 `--allow-stale`, and `--keep-checkout`. Identity/path errors remain refusals.
 
-## PR investigation setup
+## Issue and PR investigation setup
 
-Load the package and `pi-subagents`, reload, enable subagents and check both
+**Breaking rename:** replace `maglev-maintainer.pr-investigator` with
+`maglev-maintainer.investigator` (including model overrides) and
+`package.prInvestigator` with `package.investigator`. Restart unavailable old
+sessions from the original brief, findings and references. No state migration.
+
+Load the package and `pi-subagents`, reload, enable subagents and check all three
 workspace identities with `subagent({action: "list", capabilities: true})`.
 Check the launching runtime's inherited limit, `PI_SUBAGENT_MAX_DEPTH` and
 `maxSubagentDepth` in subagent settings (default 2); agent overrides can only
@@ -431,21 +437,43 @@ tighten the limit. Confirm with a fixture launch: parent → Investigator → An
 requires depth 2; direct analysis needs 1. Report blocked targets if nesting
 fails rather than importing histories or assuming the configured limit wins.
 
-Commission `package.prInvestigator` with an objective, scope, constraints,
-authorized references and compact discovery rows after checking freshness and
-handling any required refresh yourself. The Investigator uses inline answers
-when sufficient. If a preview omits material evidence or attribution, it reads
+Commission `package.investigator` with an objective, scope, constraints and
+authorized sources. Candidate rows are optional. For snapshot work, handle
+freshness and required refresh yourself and supply the capture identity.
+The Investigator and Issue Analyst assume a sandbox with `gh` authenticated
+using a read-only token. With live reads authorized, the Investigator searches
+compact GitHub results by topic, kind and state, refining terms from answers.
+For example, ask “What work addresses GTFS validation?” or restrict scope to
+two supplied issues with no live search. Search limits and gaps are reported.
+
+Open and closed issues go to the Issue Analyst; open PRs go to the unchanged
+PR Analyst. At most three analysts run at once across both kinds. Closed and
+merged PRs are leads only: no history retrieval, assignment or PR analysis
+record just for discovery. Only the maintainer session records actual PR
+attempts, including failures.
+
+The Investigator uses inline answers when sufficient. If a preview omits material evidence or attribution, it reads
 the Analyst’s saved final answer using the output path from `pi-subagents`.
 This restriction on `read` is an agent instruction, not a filesystem sandbox.
 
 For refinements, use the Investigator’s
 latest run ID, not its mission ID. A resumed Investigator may remember an answer
 but be unable to locate the original Analyst. It checks availability first, then
-resumes the relevant Analyst or, if authorized and within budget, gives a fresh
-Analyst the same PR, exchange and evidence basis. It reports the fallback or
+resumes the relevant Analyst or, if authorized, gives a fresh
+Analyst the same issue or PR, exchange and evidence basis. It reports the fallback or
 blocker explicitly. If the Investigator itself expires, give a new Investigator
 the objective, constraints, prior findings and references.
 Ask it to distinguish reconstruction gaps, changed evidence and corrections.
+
+## Direct issue questions
+
+Call workspace `package.issueAnalyst` directly with `context: "fresh"`, one
+open or closed OneBusAway/maglev issue, focused questions and either supplied
+evidence or permission to use live `gh` reads in the sandbox with a read-only
+token. No PR refresh or nested delegation is needed. Resume the same analyst
+by latest run ID for follow-ups. If unavailable, give a replacement the original
+exchange and evidence references; require reconstruction or explicit gaps.
+Issue answers and linked leads are not PR analysis or durable issue records.
 
 ## Direct PR questions
 
